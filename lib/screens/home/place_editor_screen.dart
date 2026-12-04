@@ -9,6 +9,7 @@ import '../../models/saved_place.dart';
 import '../../services/location_service.dart';
 import '../../services/places_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/map_overlay_button.dart';
 
 /// マイプレイス編集画面
 ///
@@ -341,7 +342,7 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen> {
                       Positioned(
                         right: 16,
                         bottom: 16,
-                        child: _mapButton(
+                        child: MapOverlayButton(
                           icon: Icons.my_location,
                           tooltip: '現在地へ移動',
                           onTap: _moveToCurrentLocation,
@@ -411,9 +412,7 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen> {
   /// 検索結果ドロップダウン
   Widget _buildSearchResults(ColorScheme colorScheme) {
     final tokens = KokoTokens.of(context);
-    final bg = Theme.of(context).brightness == Brightness.light
-        ? colorScheme.surface
-        : colorScheme.surfaceContainerHigh;
+    final bg = MapOverlayButton.backgroundOf(Theme.of(context));
     return Positioned(
       top: 0,
       left: 16,
@@ -468,36 +467,6 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen> {
         ),
       ),
     );
-  }
-
-  /// マップ上のオーバーレイボタン(現在地)
-  Widget _mapButton({
-    required IconData icon,
-    required VoidCallback onTap,
-    String? tooltip,
-  }) {
-    final theme = Theme.of(context);
-    final tokens = KokoTokens.of(context);
-    final button = Material(
-      color: theme.brightness == Brightness.light
-          ? theme.colorScheme.surface
-          : theme.colorScheme.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: tokens.hairline, width: 0.8),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, size: 22, color: theme.colorScheme.onSurface),
-        ),
-      ),
-    );
-    if (tooltip == null) return button;
-    return Tooltip(message: tooltip, child: button);
   }
 
   /// 下部パネル: 住所・名前入力・保存ボタン

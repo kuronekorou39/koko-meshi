@@ -1,4 +1,4 @@
-/// ユーザーが登録するカスタム場所（自宅、友人宅など）
+/// マイプレイス(自宅とお気に入りの場所)
 class SavedPlace {
   final String id;
   final String name;
@@ -16,6 +16,9 @@ class SavedPlace {
     this.iconType = 'custom',
     required this.createdAt,
   });
+
+  /// 記録の locationTag でこの場所を指す値。自宅は 'home'、ほかは場所のID
+  String get tag => iconType == 'home' ? 'home' : id;
 
   Map<String, dynamic> toMap() {
     return {
