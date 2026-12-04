@@ -53,12 +53,10 @@ void main() {
     await source.close();
   });
 
-  Future<int> merge({String oldBase = '/old', String newBase = '/new'}) =>
-      BackupService.mergeInto(
+  Future<int> merge({String formerDocs = '/old'}) => BackupService.mergeInto(
         target: target,
         source: source,
-        oldBase: oldBase,
-        newBase: newBase,
+        formerDocs: formerDocs,
       );
 
   group('既存を消さない', () {
@@ -132,7 +130,8 @@ void main() {
   });
 
   group('写真のパス', () {
-    test('追加する行のパスはこの端末のベースへ読み替える', () async {
+    test('形式v1の絶対パスは、エクスポート元のディレクトリからの相対パスにする',
+        () async {
       await source.insert('meal_photos', {
         'id': 'p1',
         'meal_log_id': 'l1',
@@ -144,15 +143,29 @@ void main() {
       await merge();
 
       final row = (await target.query('meal_photos')).single;
-      expect(row['local_path'], '/new/photos/a.jpg');
-      expect(row['original_local_path'], '/new/photos/a_orig.jpg');
-      expect(row['thumbnail_url'], '/new/thumbnails/a.jpg');
+      expect(row['local_path'], 'photos/a.jpg');
+      expect(row['original_local_path'], 'photos/a_orig.jpg');
+      expect(row['thumbnail_url'], 'thumbnails/a.jpg');
+    });
+
+    test('形式v2の相対パスはそのまま入れる', () async {
+      await source.insert('meal_photos', {
+        'id': 'p1',
+        'local_path': 'photos/a.jpg',
+        'thumbnail_url': 'thumbnails/thumb_a.jpg',
+      });
+
+      await merge();
+
+      final row = (await target.query('meal_photos')).single;
+      expect(row['local_path'], 'photos/a.jpg');
+      expect(row['thumbnail_url'], 'thumbnails/thumb_a.jpg');
     });
 
     test('既にある行のパスは書き換えない', () async {
       await target.insert('meal_photos', {
         'id': 'p1',
-        'local_path': '/new/photos/keep.jpg',
+        'local_path': 'photos/keep.jpg',
       });
       await source.insert('meal_photos', {
         'id': 'p1',
@@ -162,7 +175,7 @@ void main() {
       await merge();
 
       final row = (await target.query('meal_photos')).single;
-      expect(row['local_path'], '/new/photos/keep.jpg');
+      expect(row['local_path'], 'photos/keep.jpg');
     });
 
     test('パスがnullでも落ちない', () async {
@@ -172,6 +185,16 @@ void main() {
 
       expect((await target.query('meal_photos')).single['local_path'], isNull);
     });
+  });
+
+  test('この端末のDBに無い列は落として入れる(新しい版で作ったバックアップ)',
+      () async {
+    await source.execute('ALTER TABLE meal_logs ADD COLUMN mood TEXT');
+    await source.insert('meal_logs', {'id': 'l1', 'note': '記録', 'mood': '上機嫌'});
+
+    expect(await merge(), 1);
+    final row = (await target.query('meal_logs')).single;
+    expect(row['note'], '記録');
   });
 
   test('バックアップに無いテーブルがあっても止まらない', () async {

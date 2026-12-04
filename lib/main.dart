@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -8,6 +10,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'app.dart';
 import 'services/app_settings_service.dart';
 import 'services/device_capability.dart';
+import 'services/photo_file_sweep.dart';
 
 /// 同梱フォントは SIL Open Font License 1.1。再配布にあたりライセンス本文を
 /// アプリのライセンス画面(showLicensePage)に出す。
@@ -38,4 +41,7 @@ void main() async {
       child: KokoMeshiApp(),
     ),
   );
+
+  // 前の版で記録を消したときに残った写真のファイルを、一度だけ片づける
+  unawaited(PhotoFileSweep.runOnce());
 }

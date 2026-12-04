@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'package:flutter_gemma/flutter_gemma.dart';
 import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
 import 'package:image/image.dart' as img;
@@ -489,11 +489,73 @@ image_typeは次の3つから1つ選んでください:
     return source;
   }
 
-  /// 自前DLの保存先。パッケージのDL先(Documents直下)とは分けて、
-  /// どちらが置いたファイルなのかが混ざらないようにする。
+  /// 自前DLの保存先(iOS だけが使う)。
+  ///
+  /// Documents ではなく Application Support に置き、iCloud バックアップから
+  /// 外す。Documents に置くと 2.4GB が利用者の iCloud バックアップに載る
+  /// (落とし直せる大きなデータはバックアップしない、が Apple の指針)。
+  /// パッケージのDL先(Documents 直下)とも分かれ、どちらが置いたファイル
+  /// なのかが混ざらない
   Future<String> _selfDownloadPath(GemmaModelKind kind) async {
-    final dir = await getApplicationDocumentsDirectory();
-    return '${dir.path}/models/${kind.fileName}';
+    final dir = await _selfDownloadDir();
+    return '${dir.path}/${kind.fileName}';
+  }
+
+  bool _selfDownloadDirPrepared = false;
+
+  Future<Directory> _selfDownloadDir() async {
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory('${support.path}/models');
+    if (!_selfDownloadDirPrepared) {
+      await dir.create(recursive: true);
+      await _excludeFromBackup(dir);
+      // 前の版は Documents/models に置いていた。落とし直させないよう移す
+      final docs = await getApplicationDocumentsDirectory();
+      await moveModelFiles(Directory('${docs.path}/models'), dir);
+      _selfDownloadDirPrepared = true;
+    }
+    return dir;
+  }
+
+  static const _deviceChannel =
+      MethodChannel('com.kokomeshi.koko_meshi/device');
+
+  /// iCloud バックアップから外す(中のファイルもまとめて外れる)。
+  /// 外せなくてもDLは続ける
+  Future<void> _excludeFromBackup(Directory dir) async {
+    if (!Platform.isIOS) return;
+    try {
+      await _deviceChannel.invokeMethod<void>('excludeFromBackup', dir.path);
+    } catch (e) {
+      AiLog.instance.add('モデルの置き場所をバックアップから外せなかった(続行): $e');
+    }
+  }
+
+  /// [from] のファイルを [to] へ移す(同じボリューム内の rename なので
+  /// 2.4GB でも一瞬で済む)。[to] に同じ名前があれば [from] 側を消す
+  /// (二重に持たない)。移し終わって空になった [from] は消す。
+  /// 移せなかったものは残して続ける
+  @visibleForTesting
+  static Future<void> moveModelFiles(Directory from, Directory to) async {
+    if (!await from.exists()) return;
+    await for (final entity in from.list()) {
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.last;
+      final target = File('${to.path}/$name');
+      try {
+        if (await target.exists()) {
+          await entity.delete();
+        } else {
+          await entity.rename(target.path);
+          AiLog.instance.add('モデルを移した: $name');
+        }
+      } catch (e) {
+        AiLog.instance.add('モデルを移せなかった(続行): $name $e');
+      }
+    }
+    try {
+      await from.delete(); // 空でなければ消えずに残る
+    } catch (_) {}
   }
 
   /// iOS用の自前DL。すでに落ちていればそれを使う(再インストールで

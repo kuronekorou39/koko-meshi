@@ -5,6 +5,11 @@ class AppConstants {
   /// アプリ名
   static const appName = 'ココメシ';
 
+  /// プライバシーポリシー。ストアの登録にも同じURLを書く
+  /// (本文は portfolio-rou39-dev の frontend/public/kokomeshi/ にある)
+  static const privacyPolicyUrl =
+      'https://rou39.com/kokomeshi/privacy-policy.html';
+
   /// グルーピング: 同一食事と判定するGPS半径（メートル）
   static const groupingRadiusMeters = 50.0;
 

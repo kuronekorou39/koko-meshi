@@ -25,7 +25,7 @@ import os // os_proc_available_memory
   /// 実機から回収できるのはアプリ内の「AIの記録」だけで、そこに端末の情報が
   /// 無いため「モデルのロードに失敗」の理由が端末なのか実装なのか分けられ
   /// なかった。Androidの同名チャネルは32bit判定に使っており、こちらは
-  /// deviceSummary だけを実装する。
+  /// deviceSummary と excludeFromBackup を実装する。
   private func registerDeviceChannel(_ registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "KokoMeshiDevice") else { return }
     let channel = FlutterMethodChannel(
@@ -36,6 +36,17 @@ import os // os_proc_available_memory
       switch call.method {
       case "deviceSummary":
         result(Self.deviceSummary())
+      case "excludeFromBackup":
+        guard let path = call.arguments as? String else {
+          result(FlutterError(code: "bad_args", message: "パスを渡してください", details: nil))
+          return
+        }
+        do {
+          try Self.excludeFromBackup(path)
+          result(nil)
+        } catch {
+          result(FlutterError(code: "exclude_failed", message: error.localizedDescription, details: nil))
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -61,6 +72,18 @@ import os // os_proc_available_memory
     let ramGB = Double(ProcessInfo.processInfo.physicalMemory) / gb
     let availGB = Double(os_proc_available_memory()) / gb
     return String(format: "%@ / RAM %.1fGB / あと確保できる %.1fGB", machine, ramGB, availGB)
+  }
+
+  /// iCloud バックアップから外す。ディレクトリに付けると、中のファイルも
+  /// まとめて外れる。
+  ///
+  /// 端末内AIのモデル(2.4GB)に使う。落とし直せる大きなデータは
+  /// バックアップに載せない(Apple の指針)。
+  private static func excludeFromBackup(_ path: String) throws {
+    var url = URL(fileURLWithPath: path)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try url.setResourceValues(values)
   }
 
   /// 地図SDKにAPIキーを渡す。

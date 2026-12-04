@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
@@ -7,6 +9,7 @@ import '../models/meal_log.dart';
 import '../models/meal_photo.dart';
 import '../models/restaurant.dart';
 import '../models/saved_place.dart';
+import 'photo_paths.dart';
 
 /// DBへの書き込みの知らせ。表ごとに、書き換わるたびに数を1つ進める。
 ///
@@ -42,9 +45,11 @@ class LocalDatabase {
   }
 
   /// スキーマの版。列やテーブルを変えたら上げて、[_onUpgrade] に移行を足す
-  static const _schemaVersion = 13;
+  static const _schemaVersion = 14;
 
   static Future<Database> _initDatabase() async {
+    // 写真のパスの読み替えに使う。行を読む前・移行の前に要る
+    await PhotoPaths.init();
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'koko_meshi.db');
 
@@ -186,6 +191,43 @@ class LocalDatabase {
       await db.execute('ALTER TABLE meal_photos ADD COLUMN ai_confidence TEXT');
       await db.execute('ALTER TABLE meal_photos ADD COLUMN ai_candidates TEXT');
     }
+    if (oldVersion < 14) {
+      // 写真のパスを、ドキュメントディレクトリからの相対パスにする。iOS は
+      // アプリの更新でコンテナのパスが変わり、絶対パスだと写真が開けなくなる
+      await migratePhotoPaths(db);
+    }
+  }
+
+  /// v14: 写真の行のパスを、DBに書く形([PhotoPaths.toStored])にそろえる。
+  ///
+  /// あわせて、写真の実体が無いとして解析をあきらめた行(unavailable)の
+  /// うち、今は開けるものを解析待ちに戻す。iOS ではコンテナのパスが変わって
+  /// 古い絶対パスで開けなかっただけで、実体はあったことがある
+  @visibleForTesting
+  static Future<void> migratePhotoPaths(DatabaseExecutor db) async {
+    final rows = await db.query('meal_photos',
+        columns: ['id', 'ai_status', ...photoFileColumns]);
+    final batch = db.batch();
+    for (final row in rows) {
+      final changed = <String, Object?>{
+        for (final column in photoFileColumns)
+          if (row[column] case final String path
+              when PhotoPaths.toStored(path) != path)
+            column: PhotoPaths.toStored(path),
+      };
+      if (row['ai_status'] == 'unavailable' &&
+          photoFileColumns.any((column) =>
+              row[column] is String &&
+              File(PhotoPaths.resolve(row[column] as String)).existsSync())) {
+        changed['ai_status'] = 'pending';
+        changed['ai_error'] = null;
+      }
+      if (changed.isNotEmpty) {
+        batch.update('meal_photos', changed,
+            where: 'id = ?', whereArgs: [row['id']]);
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   static Future<void> _createDietAdvicesTable(Database db) async {
@@ -264,7 +306,8 @@ class LocalDatabase {
     DbChanges.mealLogs.value++;
   }
 
-  /// 写真の行のうち、端末内のファイルを指す列
+  /// 写真の行のうち、端末内のファイルを指す列。値はドキュメントディレクトリ
+  /// からの相対パス([PhotoPaths])
   static const photoFileColumns = [
     'local_path',
     'original_local_path',
@@ -305,13 +348,26 @@ class LocalDatabase {
           whereArgs: List.filled(photoFileColumns.length, path),
           limit: 1,
         );
-        if (stillUsed.isEmpty) orphaned.add(path);
+        if (stillUsed.isEmpty) orphaned.add(PhotoPaths.resolve(path));
       }
       return orphaned;
     });
     DbChanges.mealPhotos.value++;
     DbChanges.mealLogs.value++;
     return orphaned;
+  }
+
+  /// 写真の行が指しているファイルの名前(ディレクトリを除いた名前)。
+  /// どの行からも指されていないファイルを見つけるのに使う
+  static Future<Set<String>> photoFileNamesInUse() async {
+    final db = await database;
+    final rows = await db.query('meal_photos', columns: photoFileColumns);
+    return {
+      for (final row in rows)
+        for (final column in photoFileColumns)
+          if (row[column] case final String path when path.isNotEmpty)
+            posix.basename(path),
+    };
   }
 
   // --- MealPhoto CRUD ---

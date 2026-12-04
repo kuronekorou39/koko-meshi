@@ -10,6 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/constants.dart';
 import '../../config/features.dart';
 import '../../database/local_database.dart';
 import '../../models/saved_place.dart';
@@ -210,6 +211,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await launchUrl(Uri.parse(update.url), mode: LaunchMode.externalApplication);
   }
 
+  /// プライバシーポリシーとライセンスの入口。ポリシーはストアの審査で
+  /// アプリの中から辿れることを求められる。ライセンスには同梱フォントの
+  /// OFL も出る(main で登録している)
+  void _showAbout() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${AppConstants.appName} v$_appVersion'),
+        contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: const Text('プライバシーポリシー'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => launchUrl(
+                Uri.parse(AppConstants.privacyPolicyUrl),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('ライセンス'),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: AppConstants.appName,
+                applicationVersion: 'v$_appVersion',
+                applicationLegalese: '© rou39',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('閉じる'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadSavedPlaces() async {
     try {
       final places = await LocalDatabase.getSavedPlaces();
@@ -371,7 +415,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final manifest = await BackupService.readManifest(path);
     if (!mounted) return;
     if (manifest == null ||
-        manifest.formatVersion != BackupService.currentFormatVersion) {
+        !BackupService.readableFormatVersions
+            .contains(manifest.formatVersion)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('このアプリで読み込めるバックアップではありません')),
       );
@@ -1021,7 +1066,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  // ─── 箱の外(バージョンと更新) ───
+  // ─── 箱の外(バージョン・更新・このアプリについて) ───
 
   Widget _buildFooter() {
     final tokens = KokoTokens.of(context);
@@ -1060,6 +1105,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 _checkingUpdate ? null : () => _checkUpdate(force: true),
             child: Text(_checkingUpdate ? '確認中…' : '更新を確認'),
           ),
+        TextButton(
+          style: linkStyle,
+          onPressed: _showAbout,
+          child: const Text('このアプリについて'),
+        ),
         // プロンプト調整の効果を測るための計測画面。開発ビルド、または
         // 旗を立てたリリースビルド(実データで測るため)でだけ出す
         if (kDebugMode || AppFeatures.analysisBench)

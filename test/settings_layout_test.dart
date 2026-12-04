@@ -68,6 +68,21 @@ void main() {
       }
       expect(find.text('バックアップ'), findsOneWidget);
       expect(find.text('ココメシ v0.0.0'), findsOneWidget);
+      // ストアの審査で、アプリの中から辿れることを求められる
+      expect(find.text('このアプリについて'), findsOneWidget);
     });
   }
+
+  testWidgets('このアプリについてから、プライバシーポリシーとライセンスへ行ける',
+      (tester) async {
+    await pumpSettings(tester, const Size(390, 800));
+
+    await tester.tap(find.text('このアプリについて'));
+    await tester.pumpAndSettle();
+    expect(find.text('プライバシーポリシー'), findsOneWidget);
+
+    await tester.tap(find.text('ライセンス'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+  });
 }

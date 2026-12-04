@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../database/photo_paths.dart';
+
 class MealPhoto {
   final String id;
   final String mealLogId;
@@ -91,14 +93,16 @@ class MealPhoto {
   /// 表示用のカロリー（ユーザー修正値を優先）
   int? get displayCalories => userCorrectedCalories ?? aiEstimatedCalories;
 
+  /// DBの行にする。写真のパスはドキュメントディレクトリからの相対パスで
+  /// 書く([PhotoPaths])。読むときに [MealPhoto.fromMap] が絶対パスに戻す
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'meal_log_id': mealLogId,
-      'local_path': localPath,
-      'original_local_path': originalLocalPath,
+      'local_path': PhotoPaths.toStored(localPath),
+      'original_local_path': _stored(originalLocalPath),
       'original_url': originalUrl,
-      'thumbnail_url': thumbnailUrl,
+      'thumbnail_url': _stored(thumbnailUrl),
       'ai_status': aiStatus,
       'ai_error': aiError,
       'ai_menu_name': aiMenuName,
@@ -126,10 +130,10 @@ class MealPhoto {
     return MealPhoto(
       id: map['id'] as String,
       mealLogId: map['meal_log_id'] as String,
-      localPath: map['local_path'] as String,
-      originalLocalPath: map['original_local_path'] as String?,
+      localPath: PhotoPaths.resolve(map['local_path'] as String),
+      originalLocalPath: _resolved(map['original_local_path'] as String?),
       originalUrl: map['original_url'] as String?,
-      thumbnailUrl: map['thumbnail_url'] as String?,
+      thumbnailUrl: _resolved(map['thumbnail_url'] as String?),
       aiStatus: map['ai_status'] as String? ?? 'pending',
       aiError: map['ai_error'] as String?,
       aiMenuName: map['ai_menu_name'] as String?,
@@ -152,6 +156,12 @@ class MealPhoto {
       createdAt: DateTime.parse(map['created_at'] as String),
     );
   }
+
+  static String? _stored(String? path) =>
+      path == null ? null : PhotoPaths.toStored(path);
+
+  static String? _resolved(String? stored) =>
+      stored == null ? null : PhotoPaths.resolve(stored);
 
   /// 一部を差し替えた写しを返す。
   ///

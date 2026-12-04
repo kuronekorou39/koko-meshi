@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../database/local_database.dart';
+import '../database/photo_paths.dart';
 
 /// 復元で何が足されたか。
 class RestoreResult {
@@ -39,7 +40,8 @@ class BackupManifest {
   final String appVersion;
   final String exportedAt;
 
-  /// エクスポート元端末のアプリドキュメントディレクトリ(写真パスのベース)
+  /// エクスポート元端末のアプリドキュメントディレクトリ。形式v1は写真の
+  /// パスを絶対パスで持っていたので、これを手がかりに相対パスへ直す
   final String baseDocsPath;
   final String dbFileName;
 
@@ -73,18 +75,16 @@ class BackupService {
   BackupService._();
 
   /// このバックアップ形式のバージョン。互換性のない変更で上げる。
-  static const int currentFormatVersion = 1;
-  static const _dbFileName = 'koko_meshi.db';
+  ///
+  /// v2: 写真のパスをドキュメントディレクトリからの相対パスで持つ。
+  /// v1 のアプリが v2 を読むと、相対パスのまま入れて写真が開けなくなるので
+  /// 上げた(v1 のアプリは「読み込めない」と断る)
+  static const int currentFormatVersion = 2;
 
-  /// 端末が変わって写真の絶対パスのベースが変わった場合の書き換え(純関数)。
-  static String? remapPath(String? path, String oldBase, String newBase) {
-    if (path == null || path.isEmpty) return path;
-    if (oldBase.isEmpty || oldBase == newBase) return path;
-    if (path.startsWith(oldBase)) {
-      return newBase + path.substring(oldBase.length);
-    }
-    return path;
-  }
+  /// 読めるバックアップの形式。v1(写真のパスが絶対パス)は読むときに直す
+  static const readableFormatVersions = {1, 2};
+
+  static const _dbFileName = 'koko_meshi.db';
 
   // ─── エクスポート ───
 
@@ -210,7 +210,8 @@ class BackupService {
         throw const BackupException('バックアップファイルの形式が不正です（manifestなし）');
       }
       final manifest = BackupManifest.tryParse(manifestFile.readAsStringSync());
-      if (manifest == null || manifest.formatVersion != currentFormatVersion) {
+      if (manifest == null ||
+          !readableFormatVersions.contains(manifest.formatVersion)) {
         throw BackupException(
             'このバージョンでは読み込めないバックアップです（形式v${manifest?.formatVersion ?? '?'}）');
       }
@@ -234,8 +235,7 @@ class BackupService {
       // 4. バックアップのDBを読み取り専用で開き、無い行だけを足す
       final added = await _mergeRows(
         backupDbPath: dbSrc.path,
-        oldBase: manifest.baseDocsPath,
-        newBase: docsDir.path,
+        formerDocs: manifest.baseDocsPath,
       );
 
       return RestoreResult(addedRecords: added, copiedFiles: copiedFiles);
@@ -250,8 +250,7 @@ class BackupService {
   /// 追加した meal_logs の件数を返す(利用者に伝えるのはこれが分かりやすい)。
   static Future<int> _mergeRows({
     required String backupDbPath,
-    required String oldBase,
-    required String newBase,
+    required String formerDocs,
   }) async {
     // 読み取り専用で開く。バージョンを指定して開くとスキーマの
     // マイグレーションが走り、バックアップ側のファイルを書き換えてしまう
@@ -260,8 +259,7 @@ class BackupService {
       return await mergeInto(
         target: await LocalDatabase.database,
         source: backupDb,
-        oldBase: oldBase,
-        newBase: newBase,
+        formerDocs: formerDocs,
       );
     } finally {
       await backupDb.close();
@@ -276,12 +274,19 @@ class BackupService {
   ///
   /// 同一性は主キー(id)で見る。idはUUIDなので、別端末で作られた記録と
   /// ぶつかることは実質起きない。ぶつかったら [target] 側を残す。
+  ///
+  /// 写真のパスは相対パスにして入れる。形式v1のバックアップは絶対パスで
+  /// 持っているので、[formerDocs](エクスポート元のドキュメント
+  /// ディレクトリ)を手がかりに直す。
+  ///
+  /// [target] に無い列は落とす。新しい版のアプリで作ったバックアップには、
+  /// この版のDBに無い列があり、そのまま入れるとその表で止まる(復元が
+  /// 途中で失敗する)。
   @visibleForTesting
   static Future<int> mergeInto({
     required DatabaseExecutor target,
     required DatabaseExecutor source,
-    required String oldBase,
-    required String newBase,
+    required String formerDocs,
   }) async {
     var addedLogs = 0;
     for (final table in _mergeTables) {
@@ -293,12 +298,15 @@ class BackupService {
         debugPrint('[Backup] skip table $table: $e');
         continue;
       }
+      final columns = await _columnsOf(target, table);
       for (final row in rows) {
-        final values = Map<String, Object?>.from(row);
-        // 写真のパスは端末ごとに違うので、入れる行だけ読み替える
-        for (final col in LocalDatabase.photoFileColumns) {
-          if (values.containsKey(col)) {
-            values[col] = remapPath(values[col] as String?, oldBase, newBase);
+        final values = {
+          for (final MapEntry(:key, :value) in row.entries)
+            if (columns.contains(key)) key: value,
+        };
+        for (final column in LocalDatabase.photoFileColumns) {
+          if (values[column] case final String path) {
+            values[column] = PhotoPaths.toStored(path, formerDocs: formerDocs);
           }
         }
         final n = await target.insert(
@@ -311,6 +319,12 @@ class BackupService {
       }
     }
     return addedLogs;
+  }
+
+  static Future<Set<String>> _columnsOf(
+      DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery('PRAGMA table_info($table)');
+    return {for (final row in rows) row['name'] as String};
   }
 
   /// src配下のファイルを、dstに無いものだけコピーする。コピーした件数を返す。
