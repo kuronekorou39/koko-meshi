@@ -115,6 +115,18 @@ class PhotoEditFilter {
   @override
   int get hashCode => Object.hash(
       preset, brightness, contrast, saturation, temperature, vignette);
+
+  /// 数値5項目が許容誤差のうちで同じか(変更の検知用)。preset の名前は見ない
+  /// (スライダーを動かして元の値へ戻すと preset が空文字になるため、
+  /// operator== では見た目が同じでも変更ありと誤検知する)
+  bool valuesAlmostEqual(PhotoEditFilter other) {
+    const eps = 0.01;
+    return (brightness - other.brightness).abs() < eps &&
+        (contrast - other.contrast).abs() < eps &&
+        (saturation - other.saturation).abs() < eps &&
+        (temperature - other.temperature).abs() < eps &&
+        (vignette - other.vignette).abs() < eps;
+  }
 }
 
 /// フィルタープリセット（旧エディタの6種をそのまま移植）
@@ -333,6 +345,21 @@ class PhotoEditParams {
         'filter': filter.toJson(),
       };
 
+  /// 見た目が同じとみなせるか(変更の検知用。回転0.05度・切り抜き0.5px・
+  /// フィルターは [PhotoEditFilter.valuesAlmostEqual] の誤差まで同じとみなす)
+  bool almostEquals(PhotoEditParams other) {
+    final rotDiff =
+        PhotoEditGeometry.normalizeDeg(rotationDeg - other.rotationDeg).abs();
+    return rotDiff < 0.05 &&
+        (cropRect.left - other.cropRect.left).abs() < 0.5 &&
+        (cropRect.top - other.cropRect.top).abs() < 0.5 &&
+        (cropRect.width - other.cropRect.width).abs() < 0.5 &&
+        (cropRect.height - other.cropRect.height).abs() < 0.5 &&
+        srcW == other.srcW &&
+        srcH == other.srcH &&
+        filter.valuesAlmostEqual(other.filter);
+  }
+
   /// v2以外（version欠損・旧v1含む）は意味が壊れているため null を返して破棄する。
   static PhotoEditParams? fromJson(Map<String, dynamic> json) {
     final version = json['version'];
@@ -411,6 +438,60 @@ class PhotoEditGeometry {
   PhotoEditGeometry._();
 
   static double _rad(double deg) => deg * math.pi / 180.0;
+
+  /// 角度を -180 より大きく 180 以下に収める
+  static double normalizeDeg(double deg) {
+    var d = deg % 360;
+    if (d > 180) d -= 360;
+    if (d <= -180) d += 360;
+    return d;
+  }
+
+  /// aspect（w/h）の矩形を bounds 内へ最大サイズ・中央でフィット
+  static Rect fitRect(double aspect, Rect bounds) {
+    var w = bounds.width;
+    var h = w / aspect;
+    if (h > bounds.height) {
+      h = bounds.height;
+      w = h * aspect;
+    }
+    return Rect.fromCenter(center: bounds.center, width: w, height: h);
+  }
+
+  /// cropRect を回転後バウンディングボックス（寸法 [bounds]）の内側へ収める。
+  /// 幅・高さは1px以上、bounds 以下にする
+  static Rect clampCropToBounds(Rect crop, Size bounds) {
+    final w = crop.width.clamp(1.0, bounds.width);
+    final h = crop.height.clamp(1.0, bounds.height);
+    return Rect.fromLTWH(
+      crop.left.clamp(0.0, bounds.width - w),
+      crop.top.clamp(0.0, bounds.height - h),
+      w,
+      h,
+    );
+  }
+
+  /// 元画像上の点 [srcAnchor] がビュー上の [viewPoint] に来る offset
+  /// （[sourceToView] を offset について解いたもの）
+  static Offset anchorOffset({
+    required Offset srcAnchor,
+    required Offset viewPoint,
+    required Size viewportSize,
+    required Size srcSize,
+    required double rotationDeg,
+    required double scale,
+  }) {
+    final rad = _rad(rotationDeg);
+    final c = math.cos(rad);
+    final s = math.sin(rad);
+    final vc = viewportSize.center(Offset.zero);
+    final px = srcAnchor.dx - srcSize.width / 2;
+    final py = srcAnchor.dy - srcSize.height / 2;
+    return Offset(
+      viewPoint.dx - vc.dx - scale * (px * c - py * s),
+      viewPoint.dy - vc.dy - scale * (px * s + py * c),
+    );
+  }
 
   /// 回転後バウンディングボックスの寸法（連続値）
   static Size rotatedBoundsSize(Size srcSize, double rotationDeg) {

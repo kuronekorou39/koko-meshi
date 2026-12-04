@@ -344,6 +344,98 @@ void main() {
     }
   });
 
+  group('エディタの幾何ヘルパ', () {
+    test('角度を -180 より大きく 180 以下に収める', () {
+      expect(PhotoEditGeometry.normalizeDeg(0), 0);
+      expect(PhotoEditGeometry.normalizeDeg(270), -90);
+      expect(PhotoEditGeometry.normalizeDeg(-270), 90);
+      expect(PhotoEditGeometry.normalizeDeg(180), 180);
+      expect(PhotoEditGeometry.normalizeDeg(-180), 180);
+      expect(PhotoEditGeometry.normalizeDeg(725), closeTo(5, 1e-9));
+    });
+
+    test('縦横比の矩形を枠の中央に最大でフィットする', () {
+      const bounds = Rect.fromLTWH(0, 0, 400, 300);
+      // 横長は幅いっぱい
+      expect(PhotoEditGeometry.fitRect(2, bounds),
+          const Rect.fromLTWH(0, 50, 400, 200));
+      // 縦長は高さいっぱい
+      expect(PhotoEditGeometry.fitRect(0.5, bounds),
+          const Rect.fromLTWH(125, 0, 150, 300));
+    });
+
+    test('切り抜きを回転後の範囲の内側へ収める', () {
+      const bounds = Size(100, 80);
+      expect(
+        PhotoEditGeometry.clampCropToBounds(
+            const Rect.fromLTWH(-10, 70, 50, 30), bounds),
+        const Rect.fromLTWH(0, 50, 50, 30),
+      );
+      // 大きすぎる切り抜きは範囲いっぱいに、潰れたものは1pxに
+      expect(
+        PhotoEditGeometry.clampCropToBounds(
+            const Rect.fromLTWH(5, 5, 500, 0), bounds),
+        const Rect.fromLTWH(0, 5, 100, 1),
+      );
+    });
+
+    test('anchorOffset で求めた offset なら、その点が指定の位置に来る', () {
+      const viewport = Size(390, 600);
+      const src = Size(4032, 3024);
+      for (final rotation in [0.0, 17.5, -42.0, 90.0, 135.0]) {
+        const anchor = Offset(1234, 567);
+        const viewPoint = Offset(150, 320);
+        final offset = PhotoEditGeometry.anchorOffset(
+          srcAnchor: anchor,
+          viewPoint: viewPoint,
+          viewportSize: viewport,
+          srcSize: src,
+          rotationDeg: rotation,
+          scale: 0.12,
+        );
+        final back = PhotoEditGeometry.sourceToView(
+          point: anchor,
+          viewportSize: viewport,
+          srcSize: src,
+          rotationDeg: rotation,
+          scale: 0.12,
+          offset: offset,
+        );
+        expect((back - viewPoint).distance, lessThan(1e-6),
+            reason: '回転 $rotation 度');
+      }
+    });
+
+    test('変更の検知は、誤差のうちなら同じとみなす(プリセット名は見ない)', () {
+      const base = PhotoEditParams(
+        rotationDeg: 10,
+        cropRect: Rect.fromLTWH(0, 0, 800, 600),
+        srcW: 1200,
+        srcH: 900,
+        filter: PhotoEditFilter(preset: 'レトロ', brightness: 5),
+      );
+      expect(
+        base.almostEquals(base.copyWith(
+          rotationDeg: 370.01,
+          cropRect: const Rect.fromLTWH(0.3, 0, 800.2, 600),
+          filter: const PhotoEditFilter(preset: '', brightness: 5.005),
+        )),
+        isTrue,
+      );
+      expect(base.almostEquals(base.copyWith(rotationDeg: 10.1)), isFalse);
+      expect(
+        base.almostEquals(
+            base.copyWith(cropRect: const Rect.fromLTWH(1, 0, 800, 600))),
+        isFalse,
+      );
+      expect(
+        base.almostEquals(base.copyWith(
+            filter: const PhotoEditFilter(preset: 'レトロ', brightness: 5.5))),
+        isFalse,
+      );
+    });
+  });
+
   group('bakePhotoEdit', () {
     late Directory tempDir;
 
