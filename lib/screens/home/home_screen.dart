@@ -174,6 +174,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   /// カメラ撮影 → 即保存（マージ判定あり）
+  ///
+  /// 写真はもう撮り終えているので、ここには捨てる道を作らない。直前の記録に
+  /// 足すかを答えずにダイアログを閉じたら(戻る操作など)、新しい記録にする
   Future<void> _quickSavePhoto(
     XFile xfile, {
     bool aiEnabled = true,
@@ -181,20 +184,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String? address,
     String? locationTag,
   }) async {
-    final mealLogs = ref.read(mealLogsProvider).valueOrNull ?? [];
-    final recentMeal = mealLogs.isNotEmpty ? mealLogs.first : null;
-
-    // マージ判定
-    if (recentMeal != null && mounted) {
-      final timeDiff = DateTime.now().difference(recentMeal.eatenAt);
-      if (timeDiff.inMinutes <= 30) {
-        final action = await _showMergeDialog(recentMeal);
-        if (!mounted) return;
-        if (action == 'merge') {
-          await _mergePhotos(recentMeal.id, [xfile]);
-          return;
-        }
-        if (action == null) return;
+    final recentMeal = _recentMealToMergeInto();
+    if (recentMeal != null) {
+      final choice = await _showMergeDialog(recentMeal, cancelable: false);
+      if (!mounted) return;
+      if (choice == _MergeChoice.merge) {
+        await _mergePhotos(
+          recentMeal.id,
+          [xfile],
+          aiEnabled: aiEnabled,
+          position: position,
+        );
+        return;
       }
     }
 
@@ -203,34 +204,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final double? lat = position?.latitude;
     final double? lng = position?.longitude;
 
-    final mealLog = MealLog(
-      id: mealLogId,
-      mealType: MealType.unset,
-      eatenAt: DateTime.now(),
-      latitude: lat,
-      longitude: lng,
-      locationTag: locationTag,
-      createdAt: DateTime.now(),
-    );
-    await LocalDatabase.insertMealLog(mealLog);
+    try {
+      // ファイルを先に置く。記録を先に作ると、コピーに失敗したときに写真の
+      // 無い記録が残る
+      final localPath = await PhotoService.saveToLocal(xfile);
+      final thumbnailPath = await PhotoService.generateThumbnail(localPath);
 
-    final localPath = await PhotoService.saveToLocal(xfile);
-    final thumbnailPath = await PhotoService.generateThumbnail(localPath);
-
-    final mealPhoto = MealPhoto(
-      id: _uuid.v4(),
-      mealLogId: mealLogId,
-      localPath: localPath,
-      originalLocalPath: localPath,
-      thumbnailUrl: thumbnailPath,
-      skipAi: !aiEnabled,
-      aiStatus: aiEnabled ? 'pending' : 'skipped',
-      shotAt: DateTime.now(),
-      latitude: lat,
-      longitude: lng,
-      createdAt: DateTime.now(),
-    );
-    await LocalDatabase.insertMealPhoto(mealPhoto);
+      await LocalDatabase.insertMealLog(MealLog(
+        id: mealLogId,
+        mealType: MealType.unset,
+        eatenAt: DateTime.now(),
+        latitude: lat,
+        longitude: lng,
+        locationTag: locationTag,
+        createdAt: DateTime.now(),
+      ));
+      await LocalDatabase.insertMealPhoto(MealPhoto(
+        id: _uuid.v4(),
+        mealLogId: mealLogId,
+        localPath: localPath,
+        originalLocalPath: localPath,
+        thumbnailUrl: thumbnailPath,
+        skipAi: !aiEnabled,
+        aiStatus: aiEnabled ? 'pending' : 'skipped',
+        shotAt: DateTime.now(),
+        latitude: lat,
+        longitude: lng,
+        createdAt: DateTime.now(),
+      ));
+    } catch (e) {
+      _showSaveError(e);
+      return;
+    }
 
     ref.read(mealLogsProvider.notifier).refresh();
 
@@ -246,19 +251,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// ライブラリ写真 → マージ判定 → CaptureScreen
   Future<void> _handleLibraryPhotos(List<XFile> photos) async {
-    final mealLogs = ref.read(mealLogsProvider).valueOrNull ?? [];
-    final recentMeal = mealLogs.isNotEmpty ? mealLogs.first : null;
-
-    if (recentMeal != null && mounted) {
-      final timeDiff = DateTime.now().difference(recentMeal.eatenAt);
-      if (timeDiff.inMinutes <= 30) {
-        final action = await _showMergeDialog(recentMeal);
-        if (!mounted) return;
-        if (action == 'merge') {
-          await _mergePhotos(recentMeal.id, photos);
-          return;
-        }
-        if (action == null) return;
+    final recentMeal = _recentMealToMergeInto();
+    if (recentMeal != null) {
+      // こちらは選び直せるので、やめる道も残す
+      final choice = await _showMergeDialog(recentMeal, cancelable: true);
+      if (!mounted || choice == null) return;
+      if (choice == _MergeChoice.merge) {
+        await _mergePhotos(recentMeal.id, photos);
+        return;
       }
     }
 
@@ -270,25 +270,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  /// マージダイアログ
-  Future<String?> _showMergeDialog(MealLog mealLog) async {
+  /// 写真を足すか尋ねる相手。いちばん新しい記録が、食べてから
+  /// [_mergeWindow] 以内のときだけ
+  MealLog? _recentMealToMergeInto() {
+    final mealLogs = ref.read(mealLogsProvider).valueOrNull ?? const [];
+    final recent = mealLogs.firstOrNull;
+    if (recent == null) return null;
+    final elapsed = DateTime.now().difference(recent.eatenAt);
+    return elapsed <= _mergeWindow ? recent : null;
+  }
+
+  /// 直前の記録に足すか尋ねる間合い
+  static const _mergeWindow = Duration(minutes: 30);
+
+  /// マージダイアログ。
+  ///
+  /// [cancelable] が false のときは「キャンセル」を出さず、枠の外を押しても
+  /// 閉じない。戻る操作で閉じたときは null が返るので、呼び出し側で
+  /// 新しい記録として扱う
+  Future<_MergeChoice?> _showMergeDialog(
+    MealLog mealLog, {
+    required bool cancelable,
+  }) async {
     final timeStr = DateFormat('HH:mm', 'ja').format(mealLog.eatenAt);
-    return showDialog<String>(
+    return showDialog<_MergeChoice>(
       context: context,
+      barrierDismissible: cancelable,
       builder: (context) => AlertDialog(
         title: const Text('直前の記録に追加'),
         content: Text('$timeStr の${mealLog.mealType.label}に写真を追加しますか？'),
         actions: [
+          if (cancelable)
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('キャンセル'),
+            ),
           TextButton(
-            onPressed: () => Navigator.pop(context, null),
-            child: const Text('キャンセル'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'new'),
+            onPressed: () => Navigator.pop(context, _MergeChoice.separate),
             child: const Text('新しく記録'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, 'merge'),
+            onPressed: () => Navigator.pop(context, _MergeChoice.merge),
             child: const Text('追加する'),
           ),
         ],
@@ -296,38 +318,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// 既存の食事記録に写真を追加
-  Future<void> _mergePhotos(String mealLogId, List<XFile> xfiles) async {
-    for (final xfile in xfiles) {
-      final localPath = await PhotoService.saveToLocal(xfile);
-      final thumbnailPath = await PhotoService.generateThumbnail(localPath);
+  /// 既存の食事記録に写真を追加。
+  ///
+  /// [aiEnabled] と [position] はカメラ画面で決めたもの。新しい記録にする
+  /// ときと同じ扱いにする(AIを切って撮った写真を、足す先が既存の記録だから
+  /// といって解析しない)
+  Future<void> _mergePhotos(
+    String mealLogId,
+    List<XFile> xfiles, {
+    bool aiEnabled = true,
+    Position? position,
+  }) async {
+    var added = 0;
+    try {
+      for (final xfile in xfiles) {
+        final localPath = await PhotoService.saveToLocal(xfile);
+        final thumbnailPath = await PhotoService.generateThumbnail(localPath);
 
-      final exif = await PhotoService.readExifData(xfile.path);
+        // カメラの写真の EXIF には位置が入らないので、撮影画面で取った位置を使う
+        final exif = await PhotoService.readExifData(xfile.path);
+        final lat = exif.hasLocation ? exif.latitude : position?.latitude;
+        final lng = exif.hasLocation ? exif.longitude : position?.longitude;
 
-      final photo = MealPhoto(
-        id: _uuid.v4(),
-        mealLogId: mealLogId,
-        localPath: localPath,
-        thumbnailUrl: thumbnailPath,
-        aiStatus: 'pending',
-        shotAt: exif.dateTime ?? DateTime.now(),
-        latitude: exif.latitude,
-        longitude: exif.longitude,
-        createdAt: DateTime.now(),
-      );
-      await LocalDatabase.insertMealPhoto(photo);
+        await LocalDatabase.insertMealPhoto(MealPhoto(
+          id: _uuid.v4(),
+          mealLogId: mealLogId,
+          localPath: localPath,
+          originalLocalPath: localPath,
+          thumbnailUrl: thumbnailPath,
+          skipAi: !aiEnabled,
+          aiStatus: aiEnabled ? 'pending' : 'skipped',
+          shotAt: exif.dateTime ?? DateTime.now(),
+          latitude: lat,
+          longitude: lng,
+          createdAt: DateTime.now(),
+        ));
+        added++;
+      }
+    } catch (e) {
+      _showSaveError(e);
     }
+    if (added == 0) return;
 
     ref.read(mealLogsProvider.notifier).refresh();
     ref.invalidate(mealPhotosProvider(mealLogId));
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${xfiles.length}枚の写真を追加しました')),
+        SnackBar(content: Text('$added枚の写真を追加しました')),
       );
     }
 
     _runBackgroundAi();
+  }
+
+  void _showSaveError(Object error) {
+    debugPrint('[Home] save failed: $error');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('写真を保存できませんでした: $error')),
+    );
   }
 
   /// バックグラウンドAI解析。
@@ -341,6 +391,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       debugPrint('[Home] background AI failed: $e');
     }
   }
+}
+
+/// 「直前の記録に追加」ダイアログの答え
+enum _MergeChoice {
+  /// 直前の記録に足す
+  merge,
+
+  /// 新しい記録にする
+  separate,
 }
 
 /// 中央「撮影」用の主ボタン: 漆色(primary)の円形地に白のカメラアイコン

@@ -78,16 +78,16 @@ class PhotoService {
     return savedPath;
   }
 
-  /// ローカルのオリジナル写真を削除（サムネは残す）
-  static Future<void> deleteOriginal(String localPath) async {
-    try {
-      final file = File(localPath);
-      if (await file.exists()) {
-        await file.delete();
-        debugPrint('[Photo] Deleted original: $localPath');
+  /// 写真のファイルを消す。無いものは飛ばし、消せなかったものは記録だけ
+  /// 残して続ける(記録はもう消えているので、ファイルが残っても表示には出ない)
+  static Future<void> deleteFiles(Iterable<String> paths) async {
+    for (final path in paths) {
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } catch (e) {
+        debugPrint('[Photo] Failed to delete $path: $e');
       }
-    } catch (e) {
-      debugPrint('[Photo] Failed to delete original: $e');
     }
   }
 

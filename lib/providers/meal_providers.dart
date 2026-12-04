@@ -7,6 +7,7 @@ import '../models/restaurant.dart';
 import '../models/saved_place.dart';
 import '../services/ai_analysis_service.dart';
 import '../services/meal_stats.dart';
+import '../services/photo_service.dart';
 
 /// 食事記録一覧
 final mealLogsProvider = AsyncNotifierProvider<MealLogsNotifier, List<MealLog>>(
@@ -30,8 +31,10 @@ class MealLogsNotifier extends AsyncNotifier<List<MealLog>> {
     await refresh();
   }
 
+  /// 記録を消す。写真のファイル(原本・編集版・サムネ)も一緒に消す
   Future<void> deleteMealLog(String id) async {
-    await LocalDatabase.deleteMealLog(id);
+    final orphanedFiles = await LocalDatabase.deleteMealLog(id);
+    await PhotoService.deleteFiles(orphanedFiles);
     await refresh();
   }
 }

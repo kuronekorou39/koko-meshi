@@ -177,13 +177,6 @@ class BackupService {
     'diet_advices',
   ];
 
-  /// 写真のパスを持つ列。復元時にこの端末のパスへ読み替える
-  static const _pathColumns = [
-    'local_path',
-    'original_local_path',
-    'thumbnail_url',
-  ];
-
   /// zipから復元する。**この端末にある記録は消さない。**
   ///
   /// バックアップにしか無い記録・写真を「足す」だけで、既にあるものは
@@ -300,7 +293,7 @@ class BackupService {
       for (final row in rows) {
         final values = Map<String, Object?>.from(row);
         // 写真のパスは端末ごとに違うので、入れる行だけ読み替える
-        for (final col in _pathColumns) {
+        for (final col in LocalDatabase.photoFileColumns) {
           if (values.containsKey(col)) {
             values[col] = remapPath(values[col] as String?, oldBase, newBase);
           }

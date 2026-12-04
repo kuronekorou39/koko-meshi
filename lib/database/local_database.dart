@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -16,15 +17,35 @@ class LocalDatabase {
     return _database!;
   }
 
+  /// スキーマの版。列やテーブルを変えたら上げて、[_onUpgrade] に移行を足す
+  static const _schemaVersion = 13;
+
   static Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'koko_meshi.db');
 
     return openDatabase(
       path,
-      version: 13,
+      version: _schemaVersion,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
+    );
+  }
+
+  /// テスト用: [factory] で今のスキーマのDBをメモリ上に作り、以後それを使う。
+  /// 終わったら [close] を呼ぶ
+  @visibleForTesting
+  static Future<void> openInMemoryForTest(DatabaseFactory factory) async {
+    await close();
+    _database = await factory.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: _schemaVersion,
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+        // 切らないと、:memory: を開き直しても前のテストのDBが返る
+        singleInstance: false,
+      ),
     );
   }
 
@@ -217,10 +238,51 @@ class LocalDatabase {
     await db.update('meal_logs', log.toMap(), where: 'id = ?', whereArgs: [log.id]);
   }
 
-  static Future<void> deleteMealLog(String id) async {
+  /// 写真の行のうち、端末内のファイルを指す列
+  static const photoFileColumns = [
+    'local_path',
+    'original_local_path',
+    'thumbnail_url',
+  ];
+
+  /// 記録と、その写真の行を消す。
+  ///
+  /// 返すのは、消した写真が指していたファイルのうち、もうどの写真からも
+  /// 指されていないもの。ファイルは呼び出し側が消す(行より先にファイルを
+  /// 消すと、行の削除に失敗したときに写真の無い記録が残る)
+  static Future<List<String>> deleteMealLog(String id) async {
     final db = await database;
-    await db.delete('meal_photos', where: 'meal_log_id = ?', whereArgs: [id]);
-    await db.delete('meal_logs', where: 'id = ?', whereArgs: [id]);
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'meal_photos',
+        columns: photoFileColumns,
+        where: 'meal_log_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('meal_photos', where: 'meal_log_id = ?', whereArgs: [id]);
+      await txn.delete('meal_logs', where: 'id = ?', whereArgs: [id]);
+
+      final paths = {
+        for (final row in rows)
+          for (final column in photoFileColumns)
+            if (row[column] case final String path when path.isNotEmpty) path,
+      };
+      // 別の写真が同じファイルを指していたら残す
+      final whereUsed =
+          photoFileColumns.map((column) => '$column = ?').join(' OR ');
+      final orphaned = <String>[];
+      for (final path in paths) {
+        final stillUsed = await txn.query(
+          'meal_photos',
+          columns: ['id'],
+          where: whereUsed,
+          whereArgs: List.filled(photoFileColumns.length, path),
+          limit: 1,
+        );
+        if (stillUsed.isEmpty) orphaned.add(path);
+      }
+      return orphaned;
+    });
   }
 
   // --- MealPhoto CRUD ---

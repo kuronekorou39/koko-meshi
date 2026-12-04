@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:intl/intl.dart';
@@ -208,14 +207,8 @@ class _MapTabState extends ConsumerState<MapTab> {
   /// 現在地へ寄る。[onlyIfUntouched] なら、待っている間に自分で地図を
   /// 動かしていた場合は何もしない(見ていた場所から勝手に連れ戻さない)。
   Future<void> _moveToCurrentPosition({bool onlyIfUntouched = false}) async {
-    final Position? pos;
-    try {
-      pos = await LocationService.getCurrentPosition();
-    } catch (e) {
-      // 時間切れなど。地図はすでに出ているので、そのままにする
-      debugPrint('[Map] current position failed: $e');
-      return;
-    }
+    // 取れなければ(時間切れなど) null。地図はすでに出ているので、そのままにする
+    final pos = await LocationService.getCurrentPosition();
     if (!mounted || pos == null) return;
     final latLng = LatLng(pos.latitude, pos.longitude);
     await AppSettings.setLastMapPosition(latLng.latitude, latLng.longitude);
@@ -242,6 +235,13 @@ class _MapTabState extends ConsumerState<MapTab> {
     // SavedPlaceごとに紐づく食事記録を集計
     final placeLogMap = <String, List<_MealLogWithPhotos>>{}; // placeId → logs
     final ungroupedLogs = <_MealLogWithPhotos>[];
+    // 記録のタグが指せる場所。消した場所のタグは記録に残ったままなので、
+    // これに無いタグは無いものとして扱う(そのまま束ねると、どのピンにも
+    // 載らずに地図から消える)
+    final placeKeys = {
+      for (final place in savedPlaces)
+        place.iconType == 'home' ? 'home' : place.id,
+    };
 
     for (final log in mealLogs) {
       final photos = photosByLog[log.id] ?? const <MealPhoto>[];
@@ -250,9 +250,10 @@ class _MapTabState extends ConsumerState<MapTab> {
       if (!_filter.matches(log, photos)) continue;
 
       // MealLog自体にlocationTagがあればそれを使う
-      if (log.locationTag != null) {
+      final tag = log.locationTag;
+      if (tag != null && placeKeys.contains(tag)) {
         placeLogMap
-            .putIfAbsent(log.locationTag!, () => [])
+            .putIfAbsent(tag, () => [])
             .add(_MealLogWithPhotos(log, photos));
         continue;
       }

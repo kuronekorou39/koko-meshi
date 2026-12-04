@@ -48,6 +48,16 @@ class _CameraScreenState extends State<CameraScreen>
   /// 料理を撮るのに焚くことはまずないので、既定は消しておく
   FlashMode _flashMode = FlashMode.off;
 
+  /// アプリを離れたときにカメラを手放したか。戻ったら作り直す目印。
+  ///
+  /// 手放したコントローラは `value.isInitialized` が true のまま残るので、
+  /// それを見ても作り直しが要るかは分からない
+  bool _cameraReleased = false;
+
+  /// 手放したカメラの後片付け。終わる前に作り直すと、カメラがまだ使用中で
+  /// 開けないことがあるので、作り直す前に待つ
+  Future<void>? _releasing;
+
   // 撮影後の確認モード
   XFile? _capturedPhoto;
   bool get _isReviewMode => _capturedPhoto != null;
@@ -107,25 +117,50 @@ class _CameraScreenState extends State<CameraScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_controller == null || !_controller!.value.isInitialized) return;
     if (state == AppLifecycleState.inactive) {
-      _controller?.dispose();
+      final controller = _controller;
+      // 初期化の途中(初回の権限ダイアログでも inactive になる)は触らない
+      if (controller == null || !controller.value.isInitialized) return;
+      // 他のアプリが使えるように手放す。確認画面にいても同じ
+      _controller = null;
+      _cameraReleased = true;
+      setState(() => _isInitialized = false);
+      _releasing = controller.dispose().catchError((Object e) {
+        debugPrint('Camera release error: $e');
+      });
     } else if (state == AppLifecycleState.resumed) {
-      if (!_isReviewMode) _initCamera();
+      // 確認画面にいる間は作らない。撮り直しを押したときに作る
+      if (!_isReviewMode) _reacquireCamera();
     }
+  }
+
+  /// 手放したカメラを作り直す。手放していなければ何もしない
+  Future<void> _reacquireCamera() async {
+    if (!_cameraReleased) return;
+    _cameraReleased = false;
+    await _releasing;
+    _releasing = null;
+    if (!mounted) return;
+    await _initCamera();
   }
 
   // ── カメラ初期化 ──
 
   Future<void> _initCamera() async {
-    _cameras = await availableCameras();
+    try {
+      _cameras = await availableCameras();
+    } catch (e) {
+      debugPrint('Camera list error: $e');
+      _cameras = [];
+    }
+    // 待っている間に画面を閉じていたら、コントローラを作らない
+    // (作ると誰も dispose しない)
+    if (!mounted) return;
     if (_cameras.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('カメラが見つかりません')));
-        Navigator.pop(context);
-      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('カメラが見つかりません')));
+      Navigator.pop(context);
       return;
     }
     await _setupController(_cameras[_currentCameraIndex]);
@@ -169,7 +204,13 @@ class _CameraScreenState extends State<CameraScreen>
     const modes = [FlashMode.auto, FlashMode.always, FlashMode.off];
     final nextIndex = (modes.indexOf(_flashMode) + 1) % modes.length;
     _flashMode = modes[nextIndex];
-    _controller?.setFlashMode(_flashMode);
+    // 初期化前・手放している間は、作るとき(_setupController)に当てる
+    final controller = _controller;
+    if (controller != null && controller.value.isInitialized) {
+      controller.setFlashMode(_flashMode).catchError((Object e) {
+        debugPrint('Flash mode error: $e');
+      });
+    }
     setState(() {});
   }
 
@@ -308,6 +349,8 @@ class _CameraScreenState extends State<CameraScreen>
       _capturedPhoto = null;
       _rotationDegrees = 0;
     });
+    // 確認画面にいる間にアプリを離れていたら、カメラは手放してある
+    _reacquireCamera();
   }
 
   /// 手動回転 (90°ずつ)

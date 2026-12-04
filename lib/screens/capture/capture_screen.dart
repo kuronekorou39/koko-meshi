@@ -71,6 +71,12 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   bool _saving = false;
   bool _aiEnabled = true; // AI解析ON/OFF
 
+  /// 渡された写真の撮影日時と位置(EXIF)を読んでいる間。
+  ///
+  /// 読み終えるまでは組(_groups)が決まらない。その間に保存を許すと、
+  /// 組が空のまま0件で保存されて写真が消えるので、保存を止めておく
+  bool _loadingExif = false;
+
   // 位置・日時。
   //
   // この画面は取り込んだ(過去の)写真だけを扱う。端末の現在位置は「いま
@@ -86,20 +92,34 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       for (final photo in widget.initialPhotos!) {
         _selectedPhotos.add(_SelectedPhoto(photo));
       }
+      // 組は写真と常に揃えておく(空の組のまま保存すると0件になる)。
+      // 日時と位置を読み終えたら、それを見て組み直す
+      _regroup();
+      _loadingExif = true;
       _readExifForInitialPhotos();
     }
   }
 
   Future<void> _readExifForInitialPhotos() async {
-    for (final item in _selectedPhotos) {
-      final exif = await PhotoService.readExifData(item.originalFile.path);
-      if (exif.hasDateTime) item.exifDateTime = exif.dateTime;
-      if (exif.hasLocation) {
-        item.exifLatitude = exif.latitude;
-        item.exifLongitude = exif.longitude;
+    try {
+      // 読んでいる間にも写真の追加・削除はできるので、写しを回す
+      // (元のリストを回すと、await の間に増減したところで例外になる)
+      for (final item in List.of(_selectedPhotos)) {
+        final exif = await PhotoService.readExifData(item.originalFile.path);
+        if (exif.hasDateTime) item.exifDateTime = exif.dateTime;
+        if (exif.hasLocation) {
+          item.exifLatitude = exif.latitude;
+          item.exifLongitude = exif.longitude;
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingExif = false;
+          _regroup();
+        });
       }
     }
-    if (mounted) setState(_regroup);
   }
 
   /// 食事ごとの組。**画面の状態として持つ**。
@@ -234,21 +254,30 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 写真から下は流し込み。写真の高さは枚数で決まるので、
-            // 固定の枠に押し込めず内容なりに積む
+            // 固定の枠に押し込めず内容なりに積む。
+            // 保存中は触らせない。組や写真を書き換えると保存の途中で
+            // 食い違い、足した写真は保存されないまま画面が閉じる
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                children: [
-                  // 1件でも複数でも同じ形にする。件数で画面の作りが変わると
-                  // 見え方が揃わず、どこに何があるのか覚えられない。
-                  // 0件のときは「ライブラリから追加」だけを出す(同じことを
-                  // する大きなボタンを重ねて置かない)
-                  if (_selectedPhotos.isNotEmpty) ...[
-                    _buildGroupSections(groups, dateFormat),
-                    const SizedBox(height: 12),
+              child: AbsorbPointer(
+                absorbing: _saving,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  children: [
+                    // 1件でも複数でも同じ形にする。件数で画面の作りが変わると
+                    // 見え方が揃わず、どこに何があるのか覚えられない。
+                    // 0件のときは「ライブラリから追加」だけを出す(同じことを
+                    // する大きなボタンを重ねて置かない)
+                    if (_selectedPhotos.isNotEmpty) ...[
+                      // 組は撮影日時と位置を読み終えるまで決まらない
+                      if (_loadingExif)
+                        _buildLoadingPhotos()
+                      else
+                        _buildGroupSections(groups, dateFormat),
+                      const SizedBox(height: 12),
+                    ],
+                    _buildAddPhotoButton(),
                   ],
-                  _buildAddPhotoButton(),
-                ],
+                ),
               ),
             ),
 
@@ -265,7 +294,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                     borderRadius: BorderRadius.circular(12),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () => setState(() => _aiEnabled = !_aiEnabled),
+                      // 保存中に切り替えると、途中の写真から設定が変わる
+                      onTap: _saving
+                          ? null
+                          : () => setState(() => _aiEnabled = !_aiEnabled),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                         child: Row(
@@ -299,8 +331,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed:
-                          _selectedPhotos.isEmpty || _saving ? null : _save,
-                      icon: _saving
+                          _selectedPhotos.isEmpty || _saving || _loadingExif
+                              ? null
+                              : _save,
+                      icon: _saving || _loadingExif
                           ? const SizedBox(
                               width: 20,
                               height: 20,
@@ -310,9 +344,11 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       // 何件になるのかを押す前に見せる
                       label: Text(_saving
                           ? '保存中...'
-                          : groups.length > 1
-                              ? '${groups.length}件を保存'
-                              : '保存'),
+                          : _loadingExif
+                              ? '読み込み中...'
+                              : groups.length > 1
+                                  ? '${groups.length}件を保存'
+                                  : '保存'),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
                       ),
@@ -379,6 +415,37 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           _buildGroupCard(groups[i], i, dateFormat),
           if (i < groups.length - 1) const SizedBox(height: 12),
         ],
+      ],
+    );
+  }
+
+  /// 撮影日時と位置を読んでいる間の表示。組はまだ決まらないので、写真だけを
+  /// 並べる(消す・編集するはこの間もできる)
+  Widget _buildLoadingPhotos() {
+    final tokens = KokoTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '撮影日時と場所を読み込んでいます…',
+                  style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                ),
+              ),
+            ],
+          ),
+        ),
+        _buildPhotoGrid(),
       ],
     );
   }
@@ -689,8 +756,12 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     try {
       // 撮影日時と場所で分けた「食事」ごとに、別々の記録として保存する。
       // ライブラリからまとめて取り込むと別の日・別の店が混ざるので、1件に
-      // 押し込むと日時と場所が一番古い写真のものに揃えられてしまう
-      final groups = _groups;
+      // 押し込むと日時と場所が一番古い写真のものに揃えられてしまう。
+      // 保存の途中で組が書き換わっても食い違わないよう、写しを回す
+      final groups = [
+        for (final g in _groups)
+          _PhotoGroup(List.of(g.photos))..mealType = g.mealType,
+      ];
       // 場所の判定に使うので1回だけ読む
       final savedPlaces = await LocalDatabase.getSavedPlaces();
 

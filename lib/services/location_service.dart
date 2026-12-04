@@ -1,25 +1,37 @@
+import 'package:flutter/foundation.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 
 class LocationService {
-  /// 位置情報の権限を確認・リクエストし、現在地を取得する
+  /// 位置情報の権限を確認・リクエストし、現在地を取得する。
+  ///
+  /// 取れなかったときは null を返し、**例外は投げない**。屋内では測位が
+  /// 時間内に終わらないことが珍しくなく(TimeoutException)、呼び出し側が
+  /// 個別に捕まえ忘れると読み込み中の表示が止まらなくなる(場所編集と
+  /// カメラで実際に起きていた)。取れない理由を見分けて出し分ける画面は
+  /// 無いので、ここで一律に null にする。
   static Future<Position?> getCurrentPosition() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return null;
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return null;
 
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) return null;
+      }
+      if (permission == LocationPermission.deniedForever) return null;
+
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[Location] 現在地を取得できませんでした: $e');
+      return null;
     }
-    if (permission == LocationPermission.deniedForever) return null;
-
-    return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 10),
-      ),
-    );
   }
 
   /// 座標から日本語の住所を取得（逆ジオコーディング）
