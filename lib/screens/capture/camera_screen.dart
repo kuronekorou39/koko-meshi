@@ -677,8 +677,6 @@ class _CameraScreenState extends State<CameraScreen>
                   label: place.name + (isAutoMatched ? ' (近く)' : ''),
                   icon: place.iconType == 'home'
                       ? Icons.home_outlined
-                      : place.iconType == 'friend'
-                      ? Icons.person_outlined
                       : Icons.place_outlined,
                   isSelected: isSelected,
                   onTap: () => setState(() => _selectedLocationTag = tag),

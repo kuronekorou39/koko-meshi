@@ -27,13 +27,6 @@ class PhotoService {
   static const _uuid = Uuid();
   static const _deviceChannel = MethodChannel('com.kokomeshi.koko_meshi/device');
 
-  /// カメラで撮影（オリジナル画質をそのまま保持）
-  static Future<XFile?> takePhoto() async {
-    return _picker.pickImage(
-      source: ImageSource.camera,
-    );
-  }
-
   /// ライブラリから選択（複数可）
   static Future<List<XFile>> pickPhotos() async {
     await _ensureMediaLocationPermission();
@@ -58,17 +51,7 @@ class PhotoService {
     }
   }
 
-  /// 写真をアプリのローカルディレクトリに保存し、パスを返す
-  static Future<String> saveToLocal(XFile file) async {
-    final dir = await _getPhotoDir();
-    final ext = p.extension(file.path).isEmpty ? '.jpg' : p.extension(file.path);
-    final fileName = '${_uuid.v4()}$ext';
-    final savedPath = p.join(dir.path, fileName);
-    await File(file.path).copy(savedPath);
-    return savedPath;
-  }
-
-  /// ファイルパスからアプリのローカルディレクトリにコピーして保存
+  /// [filePath] のファイルを写真の置き場所へ写し、写した先のパスを返す
   static Future<String> saveToLocalFromPath(String filePath) async {
     final dir = await _getPhotoDir();
     final ext = p.extension(filePath).isEmpty ? '.jpg' : p.extension(filePath);
@@ -77,6 +60,10 @@ class PhotoService {
     await File(filePath).copy(savedPath);
     return savedPath;
   }
+
+  /// [path] のファイルがあればそのパス、無ければ null
+  static String? existingPath(String? path) =>
+      path != null && path.isNotEmpty && File(path).existsSync() ? path : null;
 
   /// 写真のファイルを消す。無いものは飛ばし、消せなかったものは記録だけ
   /// 残して続ける(記録はもう消えているので、ファイルが残っても表示には出ない)

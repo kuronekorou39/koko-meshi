@@ -34,7 +34,8 @@ enum FunFeature {
   trace(
     '軌跡の再生',
     '記録した場所の動きを、地図の上で再生します',
-    'マップの右上に再生ボタンが出ます',
+    // 縦向きは上のバー、横向きは左の列で、どちらもフィルタの隣に並ぶ
+    'マップのフィルタの隣に、再生ボタンが出ます',
   );
 
   const FunFeature(this.label, this.description, this.hint);

@@ -207,7 +207,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       // ファイルを先に置く。記録を先に作ると、コピーに失敗したときに写真の
       // 無い記録が残る
-      final localPath = await PhotoService.saveToLocal(xfile);
+      final localPath = await PhotoService.saveToLocalFromPath(xfile.path);
       final thumbnailPath = await PhotoService.generateThumbnail(localPath);
 
       await LocalDatabase.insertMealLog(MealLog(
@@ -261,10 +261,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     if (mounted) {
-      context.push('/capture', extra: {
-        'photos': photos,
-        'fromLibrary': true,
-      });
+      context.push('/capture', extra: photos);
     }
   }
 
@@ -330,7 +327,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     var added = 0;
     try {
       for (final xfile in xfiles) {
-        final localPath = await PhotoService.saveToLocal(xfile);
+        final localPath = await PhotoService.saveToLocalFromPath(xfile.path);
         final thumbnailPath = await PhotoService.generateThumbnail(localPath);
 
         // カメラの写真の EXIF には位置が入らないので、撮影画面で取った位置を使う

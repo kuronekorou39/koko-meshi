@@ -23,7 +23,6 @@ import '../../services/device_capability.dart';
 import '../../services/gemma_download_manager.dart';
 import '../../services/gemma_ondevice_service.dart';
 import '../../services/location_service.dart';
-import '../../services/photo_cache_service.dart';
 import '../../services/photo_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cached_photo_image.dart';
@@ -346,7 +345,6 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
                 child: CachedPhotoImage(
                   localPath: selectedPhoto.localPath,
                   thumbnailPath: selectedPhoto.thumbnailUrl,
-                  originalUrl: selectedPhoto.originalUrl,
                   height: 300,
                   width: double.infinity,
                   fullQuality: true,
@@ -427,7 +425,6 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
                       child: CachedPhotoImage(
                         localPath: photo.localPath,
                         thumbnailPath: photo.thumbnailUrl,
-                        originalUrl: photo.originalUrl,
                         height: 56,
                         width: 56,
                         fullQuality: false,
@@ -959,52 +956,20 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
   }
 
   Future<void> _editPhoto(MealPhoto photo) async {
-    var editSource = _localEditSource(photo);
+    final editSource = _localEditSource(photo);
     if (editSource == null) {
-      // ローカル実体が無い(クラウド後削除・復元レコード等)。
-      // 表示系と同じくクラウドのオリジナルをDLして編集元にする
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 16),
-                Expanded(child: Text('クラウドから写真を取得しています…')),
-              ],
-            ),
-          ),
-        ),
-      );
-      try {
-        editSource = await PhotoCacheService.getOriginalPath(
-          localPath: photo.localPath,
-          originalUrl: photo.originalUrl,
-        );
-      } finally {
-        if (mounted) Navigator.of(context).pop();
-      }
-      if (!mounted) return;
-    }
-    if (editSource == null) {
+      // 原本が端末に無い(クラウド同期のころの記録など)
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('写真ファイルが見つかりません（クラウドからも取得できませんでした）')),
+        const SnackBar(content: Text('写真ファイルが見つかりません')),
       );
       return;
     }
-
-    // ここから先はnull不可(閉包キャプチャで昇格が効かないためfinalに固定)
-    final srcPath = editSource;
 
     // 保存済み編集パラメータ（v2のみ。v1や欠損はnull=初期状態から）を復元。
     // オリジナルを失って焼き込み済み画像を編集元にする場合は座標系が合わないため復元しない
     PhotoEditParams? initialParams;
     final editingOriginal =
-        photo.originalLocalPath == null || srcPath == photo.originalLocalPath;
+        photo.originalLocalPath == null || editSource == photo.originalLocalPath;
     if (editingOriginal && photo.editParamsJson != null) {
       try {
         initialParams = PhotoEditParams.fromJson(
@@ -1024,7 +989,7 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => PhotoEditorScreen(
-          imagePath: srcPath,
+          imagePath: editSource,
           initialParams: initialParams,
           canRestoreOriginal: canRestoreOriginal,
         ),
@@ -1123,8 +1088,11 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     final updated = await LocalDatabase.patchMealPhoto(photo.id, (cur) {
       oldLocalPath = cur.localPath;
       oldThumbPath = cur.thumbnailUrl;
-      // 真のオリジナルは上書きしない（未設定の場合のみ今回の編集元を記録）
-      resolvedOriginal = cur.originalLocalPath ?? editSource;
+      // 真のオリジナルは上書きしない（未設定か、ファイルが失われている
+      // 場合だけ今回の編集元を記録する。失われたパスを原本のまま残すと、
+      // 編集元を「差し替えで不要になったファイル」として消してしまう）
+      resolvedOriginal =
+          PhotoService.existingPath(cur.originalLocalPath) ?? editSource;
       return cur.copyWith(
         localPath: newPath,
         originalLocalPath: resolvedOriginal,
@@ -1184,7 +1152,7 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     }
   }
 
-  /// オリジナル画像に復元（編集パラメータをクリアし、クラウドへ再アップ）
+  /// 編集前の原本に戻す(編集の値を消し、サムネイルを作り直す)
   Future<void> _restoreOriginal(MealPhoto photo) async {
     final originalPath = photo.originalLocalPath;
     if (originalPath == null || !File(originalPath).existsSync()) return;

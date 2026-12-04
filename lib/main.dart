@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'app.dart';
+import 'services/ai_analysis_service.dart';
 import 'services/app_settings_service.dart';
 import 'services/device_capability.dart';
+import 'services/legacy_photo_cache.dart';
 import 'services/photo_file_sweep.dart';
 
 /// 同梱フォントは SIL Open Font License 1.1。再配布にあたりライセンス本文を
@@ -42,6 +44,21 @@ void main() async {
     ),
   );
 
-  // 前の版で記録を消したときに残った写真のファイルを、一度だけ片づける
-  unawaited(PhotoFileSweep.runOnce());
+  unawaited(_tidyPhotoFiles());
+}
+
+/// 写真のファイルの片づけ(どれも一度だけ)。
+///
+/// 順に走らせる。並べて走らせると、取り込んでいる途中の原本を、掃除が
+/// 「どの記録も指していない」と見て消してしまう
+Future<void> _tidyPhotoFiles() async {
+  // クラウド同期のころに取り寄せた原本を、OS に消されないうちに取り込む。
+  // 写真が無くて解析をあきらめていた記録が戻るので、解析を回し直す
+  // (起動時の解析はもう走り終えていることがある)
+  if (await LegacyPhotoCache.rescueOnce() > 0) {
+    unawaited(AiAnalysisService.processPendingPhotos().catchError(
+        (Object e) => debugPrint('[AI] 解析を始められませんでした: $e')));
+  }
+  // 前の版で記録を消したときに残った写真のファイルを片づける
+  await PhotoFileSweep.runOnce();
 }

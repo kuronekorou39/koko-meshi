@@ -226,7 +226,6 @@ class MealCard extends StatelessWidget {
     return CachedPhotoImage(
       localPath: photo.localPath,
       thumbnailPath: photo.thumbnailUrl,
-      originalUrl: photo.originalUrl,
       fullQuality: false,
       sharpen: true,
     );

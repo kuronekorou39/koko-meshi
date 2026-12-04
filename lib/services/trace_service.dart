@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../config/constants.dart';
 import '../database/local_database.dart';
 
 /// 軌跡アニメーションの一点。
@@ -93,9 +94,6 @@ class TraceCursor {
   final int legIndex;
 }
 
-/// まとめの既定値。アプリ内のグルーピング(同じ場所・近い時間)と揃えてある
-const _defaultRadiusM = 50.0;
-const _defaultGap = Duration(hours: 2);
 
 /// 動きのない時間をどこまで見せるか。これを超えた分は再生上で詰める
 const _defaultStillCap = Duration(minutes: 20);
@@ -126,7 +124,8 @@ class TraceTimeline {
     void add(DateTime from, DateTime to) {
       final real = to.difference(from).inMilliseconds;
       if (real <= 0) return;
-      // 動きの無い区間だけを詰める。移動そのものは実時間の比を保つ
+      // 留まっている間も、次の地点へ向かう間も、[cap] を超えた分は詰める
+      // (食事と食事の間は「移動」でも、実際は何時間も動かない空白が多い)
       final weight = cap == null
           ? real.toDouble()
           : real.clamp(0, cap.inMilliseconds).toDouble();
@@ -219,8 +218,9 @@ class TraceService {
   /// 近い場所・近い時間の点をまとめる。入力の順序は問わない。
   static List<TracePoint> mergePoints(
     List<TracePoint> points, {
-    double radiusM = _defaultRadiusM,
-    Duration gap = _defaultGap,
+    // 既定は写真を食事ごとに分けるとき(photo_grouping)と同じ基準
+    double radiusM = AppConstants.groupingRadiusMeters,
+    Duration gap = const Duration(hours: AppConstants.groupingTimeWindowHours),
   }) {
     final sorted = [...points]..sort((a, b) => a.at.compareTo(b.at));
     final out = <TracePoint>[];

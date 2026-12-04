@@ -69,9 +69,6 @@ class GemmaDownloadManager {
   /// ダウンロードそのものが死ぬ(実際にそれで壊した)。
   String? _lastFailureDetail;
 
-  /// 直近の失敗の詳細(HTTPコードなど)。無ければ null
-  String? get lastFailureDetail => _lastFailureDetail;
-
   void _watchDownloadFailures() {
     DownloadUpdates.stream.listen((update) {
       if (update is TaskProgressUpdate) {

@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:koko_meshi/services/gemma_ondevice_service.dart';
 
 GemmaAnalysisResult result(Map<String, dynamic> json) => GemmaAnalysisResult(
-      modelKind: null,
       rawText: '',
       parsed: json,
       inferenceMs: 0,

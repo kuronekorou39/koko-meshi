@@ -30,11 +30,6 @@ class MealLogsNotifier extends AsyncNotifier<List<MealLog>> {
     state = AsyncData(await LocalDatabase.getMealLogs());
   }
 
-  Future<void> addMealLog(MealLog log) async {
-    await LocalDatabase.insertMealLog(log);
-    await refresh();
-  }
-
   /// 記録を消す。写真のファイル(原本・編集版・サムネ)も一緒に消す
   Future<void> deleteMealLog(String id) async {
     final orphanedFiles = await LocalDatabase.deleteMealLog(id);

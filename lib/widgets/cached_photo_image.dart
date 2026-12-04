@@ -2,10 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../config/constants.dart';
-import '../services/photo_cache_service.dart';
+import '../services/photo_service.dart';
 import '../theme/app_theme.dart';
 
-/// 写真表示ウィジェット（ローカル→サムネ→クラウドの順でフォールバック）。
+/// 写真表示ウィジェット（原本→サムネイルの順でフォールバック）。
 ///
 /// 原本は3〜8MBあり、読んで展開するだけで時間がかかる。一覧のように小さく
 /// たくさん並べる場所では [fullQuality] を false にして、撮影時に作ってある
@@ -15,7 +15,6 @@ import '../theme/app_theme.dart';
 class CachedPhotoImage extends StatefulWidget {
   final String? localPath;
   final String? thumbnailPath;
-  final String? originalUrl;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -31,7 +30,6 @@ class CachedPhotoImage extends StatefulWidget {
     super.key,
     this.localPath,
     this.thumbnailPath,
-    this.originalUrl,
     this.width,
     this.height,
     this.fit = BoxFit.cover,
@@ -48,9 +46,6 @@ class _CachedPhotoImageState extends State<CachedPhotoImage> {
   String? _original;
   String? _thumbnail;
 
-  /// 旧クラウド同期の写真を取りに行っている間だけ true
-  bool _downloading = false;
-
   @override
   void initState() {
     super.initState();
@@ -61,8 +56,7 @@ class _CachedPhotoImageState extends State<CachedPhotoImage> {
   void didUpdateWidget(CachedPhotoImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.localPath != widget.localPath ||
-        oldWidget.thumbnailPath != widget.thumbnailPath ||
-        oldWidget.originalUrl != widget.originalUrl) {
+        oldWidget.thumbnailPath != widget.thumbnailPath) {
       _resolve();
     }
   }
@@ -70,58 +64,13 @@ class _CachedPhotoImageState extends State<CachedPhotoImage> {
   /// 端末内のファイルはその場で確かめる。非同期を挟むと、スクロールで現れる
   /// たびに1フレームぶん読み込み中の表示が出てしまう。
   void _resolve() {
-    _original = _existing(widget.localPath);
-    _thumbnail = _existing(widget.thumbnailPath);
-    _downloading = false;
-
-    final url = widget.originalUrl;
-    if (_original == null && url != null && url.isNotEmpty) {
-      _downloading = _thumbnail == null;
-      _fetchRemote();
-    }
-  }
-
-  static String? _existing(String? path) =>
-      path != null && File(path).existsSync() ? path : null;
-
-  Future<void> _fetchRemote() async {
-    final localPath = widget.localPath;
-    final url = widget.originalUrl;
-    final path = await PhotoCacheService.getOriginalPath(
-      localPath: localPath,
-      originalUrl: url,
-    );
-    // 待っている間に別の写真へ差し替わっていたら捨てる
-    if (!mounted ||
-        widget.localPath != localPath ||
-        widget.originalUrl != url) {
-      return;
-    }
-    setState(() {
-      _original = path;
-      _downloading = false;
-    });
+    _original = PhotoService.existingPath(widget.localPath);
+    _thumbnail = PhotoService.existingPath(widget.thumbnailPath);
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = KokoTokens.of(context);
-
-    if (_downloading) {
-      return Container(
-        width: widget.width,
-        height: widget.height,
-        color: tokens.photoPlaceholder,
-        child: const Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-
     final original = _original;
     final thumbnail = _thumbnail;
 

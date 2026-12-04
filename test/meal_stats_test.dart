@@ -209,6 +209,11 @@ void main() {
       expect(TimeBand.ofHour(12), TimeBand.noon);
       expect(TimeBand.ofHour(19), TimeBand.evening);
       expect(TimeBand.ofHour(23), TimeBand.night);
+      // 区切りの時刻と、日をまたいだ深夜
+      expect(TimeBand.ofHour(4), TimeBand.morning);
+      expect(TimeBand.ofHour(11), TimeBand.noon);
+      expect(TimeBand.ofHour(0), TimeBand.night);
+      expect(TimeBand.ofHour(3), TimeBand.night);
       expect(TimeBand.ofHour(2), TimeBand.night);
     });
 

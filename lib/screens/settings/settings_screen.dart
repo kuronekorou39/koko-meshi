@@ -97,8 +97,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _setFunFeature(FunFeature feature, bool enabled) async {
     await AppSettings.setFunFeature(feature, enabled);
-    if (mounted) {
-      ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
+    if (!mounted) return;
+    ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
+    // 升には名前しか出ないので、オンにしたときに何がどこに出るかを伝える
+    if (enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${feature.description}。${feature.hint}')),
+      );
     }
   }
 

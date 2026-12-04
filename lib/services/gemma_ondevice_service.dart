@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MethodChannel, rootBundle;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_gemma/flutter_gemma.dart';
 import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
 import 'package:image/image.dart' as img;
@@ -15,11 +15,11 @@ import 'download_updates.dart';
 import 'model_downloader.dart';
 import 'serial_lease.dart';
 
-/// PoC で切り替え可能なオンデバイスGemmaモデル。
+/// 端末内AIのモデル。いまは E2B だけ(PoC で比べた E4B は、8GB 端末で
+/// 不安定だったので使っていない)
 enum GemmaModelKind {
   e2b(
     label: 'Gemma 4 E2B',
-    note: '軽量・8GB端末で安定',
     fileName: 'gemma-4-E2B-it.litertlm',
     // resolve/mainではなくコミットにピン留め(上流が同名で差し替えても
     // expectedBytesとの食い違いで「毎回破損扱い」にならないように)
@@ -35,27 +35,10 @@ enum GemmaModelKind {
     // 画像1枚の実効解像度を決める(280≈384px相当が既定。1120≈768px相当で
     // 麺の質感など細部に有利。_maxImageSideの768px入力がほぼ1:1で活きる)
     visualTokenBudget: 1120,
-  ),
-  e4b(
-    label: 'Gemma 4 E4B',
-    note: '高精度・12GB+推奨（8GBでは不安定/OOM）',
-    fileName: 'gemma-4-E4B-it.litertlm',
-    // コミットピン留め(E2B側のコメント参照)
-    url:
-        'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f7ad3343bd6ebc9607f4dc3bc4f2398bd5749bc5/gemma-4-E4B-it.litertlm',
-    approxSize: '約3.4GB',
-    // HuggingFaceのlfs.size(E2B側のコメント参照)
-    expectedBytes: 3659530240,
-    // E4Bはメモリが厳しいのでコンテキスト窓(=KVキャッシュ)を絞る。ただし
-    // 画像280+プロンプト+出力で~1200トークン使うため1024では溢れる
-    maxTokens: 1536,
-    // メモリ節約のため画像はネイティブ既定と同じ280に据え置く
-    visualTokenBudget: 280,
   );
 
   const GemmaModelKind({
     required this.label,
-    required this.note,
     required this.fileName,
     required this.url,
     required this.approxSize,
@@ -65,7 +48,6 @@ enum GemmaModelKind {
   });
 
   final String label;
-  final String note;
   final String fileName;
   final String url;
   final String approxSize;
@@ -94,14 +76,20 @@ enum GemmaInstallSource {
 /// 振れ幅が大きく、同じ写真・同じプロンプトでもカロリーが320→1500のように
 /// 変わる。プロンプトの効果を測るには、まずこの揺れを止める必要がある。
 enum SamplingVariant {
-  current('現在 (0.9/40)', 0.9, 40),
-  lowTemp('低温 (0.1/1)', 0.1, 1);
+  /// 本番で使う設定。topKを1(貪欲法)から広げないと、何度やり直しても
+  /// まったく同じ文言しか出ない。構造化出力(JSON)が壊れない範囲で
+  /// 振れ幅を持たせる
+  current('現在', 0.9, 40),
+  lowTemp('低温', 0.1, 1);
 
-  const SamplingVariant(this.label, this.temperature, this.topK);
+  const SamplingVariant(this._title, this.temperature, this.topK);
 
-  final String label;
+  final String _title;
   final double temperature;
   final int topK;
+
+  /// ベンチの画面に出す名前(「現在 (0.9/40)」)
+  String get label => '$_title ($temperature/$topK)';
 }
 
 /// 解析に使うプロンプトの版。ベンチで効果を比べるために切り替える。
@@ -115,7 +103,6 @@ enum PromptVariant {
 }
 
 /// オンデバイス Gemma 4 (vision, LiteRT-LM) サービス。
-/// E2B / E4B の両方を個別にインストールでき、どちらをロードするか選べる。
 /// プロンプトは小型モデル向けの精度対策(ジャンル固定リスト・麺類の観察
 /// ヒント)と image_type 判定を含む端末内解析専用版。
 class GemmaOnDeviceService {
@@ -194,19 +181,12 @@ image_typeは次の3つから1つ選んでください:
   static const _prompt = _promptBase;
   static const _promptWithHints = '$_promptBase$_promptExtraHints';
 
-  /// サンプリング設定。topKを1(貪欲法)から広げないと、何度やり直しても
-  /// まったく同じ文言しか出ない。構造化出力(JSON)が壊れない範囲で振れ幅を持たせる。
-  static const double _temperature = 0.9;
-  static const int _topK = 40;
-
   final _random = Random();
 
   bool _initialized = false;
   InferenceModel? _model;
   InferenceChat? _chat;
   GemmaModelKind? _loadedKind;
-
-  GemmaModelKind? get loadedKind => _loadedKind;
 
   // ─── 貸し出し ───
 
@@ -336,11 +316,13 @@ image_typeは次の3つから1つ選んでください:
   /// 候補を広げたうえで実行ごとにシードを振り直し、再解析すれば表現が変わる
   /// ようにする。数値(価格・カロリー)も揺れるが、そもそも唯一の正解がある
   /// 値ではなく、大きく外れていなければよいという整理。
-  Future<InferenceChat> _newChat({SamplingVariant? sampling}) =>
+  Future<InferenceChat> _newChat({
+    SamplingVariant sampling = SamplingVariant.current,
+  }) =>
       _model!.createChat(
         supportImage: true,
-        temperature: sampling?.temperature ?? _temperature,
-        topK: sampling?.topK ?? _topK,
+        temperature: sampling.temperature,
+        topK: sampling.topK,
         randomSeed: _random.nextInt(1 << 31),
       );
 
@@ -351,7 +333,7 @@ image_typeは次の3つから1つ選んでください:
     Uint8List originalBytes, {
     String? context,
     PromptVariant variant = PromptVariant.current,
-    SamplingVariant? sampling,
+    SamplingVariant sampling = SamplingVariant.current,
   }) async {
     if (_model == null) {
       throw StateError('モデルが未ロードです');
@@ -381,7 +363,6 @@ image_typeは次の3つから1つ選んでください:
 
     final text = resp is TextResponse ? resp.token : resp.toString();
     return GemmaAnalysisResult(
-      modelKind: _loadedKind,
       rawText: text,
       parsed: _extractJson(text),
       inferenceMs: sw.elapsedMilliseconds,
@@ -428,28 +409,6 @@ image_typeは次の3つから1つ選んでください:
     } finally {
       await model?.close();
     }
-  }
-
-  /// バンドルしたテスト画像3枚でこの端末での動作を自己診断する。
-  /// ギャラリー選択が不要なので、確実に「この端末で動くか・速度」を測れる。
-  static const _selfTestAssets = [
-    'assets/poc_test/meal1_curry_udon.jpg',
-    'assets/poc_test/meal2_sushi.jpg',
-    'assets/poc_test/meal3_pasta.jpg',
-  ];
-
-  Future<GemmaSelfTestResult> runSelfTest({
-    void Function(int done, int total)? onProgress,
-  }) async {
-    if (_chat == null) throw StateError('モデルが未ロードです');
-    final results = <GemmaAnalysisResult>[];
-    for (var i = 0; i < _selfTestAssets.length; i++) {
-      final data = await rootBundle.load(_selfTestAssets[i]);
-      final res = await analyze(data.buffer.asUint8List());
-      results.add(res);
-      onProgress?.call(i + 1, _selfTestAssets.length);
-    }
-    return GemmaSelfTestResult(modelKind: _loadedKind, results: results);
   }
 
   // ─── ヘルパー ───
@@ -668,41 +627,12 @@ image_typeは次の3つから1つ選んでください:
   }
 }
 
-/// 端末での動作判定
-enum GemmaDeviceVerdict { smooth, usable, slow, unstable }
-
-class GemmaSelfTestResult {
-  final GemmaModelKind? modelKind;
-  final List<GemmaAnalysisResult> results;
-
-  GemmaSelfTestResult({required this.modelKind, required this.results});
-
-  int get count => results.length;
-  int get parseOk => results.where((r) => r.parsed != null).length;
-  double get avgSeconds => results.isEmpty
-      ? 0
-      : results.map((r) => r.inferenceMs).reduce((a, b) => a + b) /
-          results.length /
-          1000;
-
-  /// 平均速度とパース成功から端末での実用度を判定
-  GemmaDeviceVerdict get verdict {
-    if (results.isEmpty || parseOk < count) return GemmaDeviceVerdict.unstable;
-    final s = avgSeconds;
-    if (s <= 12) return GemmaDeviceVerdict.smooth;
-    if (s <= 25) return GemmaDeviceVerdict.usable;
-    return GemmaDeviceVerdict.slow;
-  }
-}
-
 class GemmaAnalysisResult {
-  final GemmaModelKind? modelKind;
   final String rawText;
   final Map<String, dynamic>? parsed;
   final int inferenceMs;
 
   GemmaAnalysisResult({
-    required this.modelKind,
     required this.rawText,
     required this.parsed,
     required this.inferenceMs,

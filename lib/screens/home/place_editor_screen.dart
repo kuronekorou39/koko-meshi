@@ -13,7 +13,7 @@ import '../../theme/app_theme.dart';
 /// マイプレイス編集画面
 ///
 /// ユーザーが自宅やお気に入り場所を地図上で設定・編集するための画面。
-/// マップ中央に十字アイコンを表示し、カメラ移動で位置を指定する。
+/// マップ中央にピンを表示し、地図を動かして位置を指定する。
 class PlaceEditorScreen extends StatefulWidget {
   /// マーカーの初期位置（null の場合は現在地 or 東京駅）
   final LatLng? initialPosition;
@@ -302,7 +302,7 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen> {
                         mapToolbarEnabled: false,
                       ),
 
-                      // 中心の十字アイコン
+                      // 中心のピン(先端が地図の中心に来るよう、高さぶん上げる)
                       Center(
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 48),

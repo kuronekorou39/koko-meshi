@@ -146,7 +146,6 @@ class MealGridTile extends StatelessWidget {
     return CachedPhotoImage(
       localPath: photo.localPath,
       thumbnailPath: photo.thumbnailUrl,
-      originalUrl: photo.originalUrl,
       fit: BoxFit.cover,
       fullQuality: false,
       sharpen: true,

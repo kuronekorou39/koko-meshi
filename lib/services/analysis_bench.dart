@@ -7,7 +7,7 @@ import '../models/meal_photo.dart';
 import '../models/saved_place.dart';
 import 'ai_analysis_service.dart';
 import 'gemma_ondevice_service.dart';
-import 'photo_cache_service.dart';
+import 'photo_service.dart';
 
 /// 解析ベンチ(開発用)。保存済みのAI結果を「変更前」、その場の再解析を「変更後」
 /// として突き合わせ、プロンプトや推論パラメータをいじった効果を測る。
@@ -87,10 +87,7 @@ class AnalysisBench {
     PromptVariant variant,
     SamplingVariant sampling,
   ) async {
-    final path = await PhotoCacheService.getOriginalPath(
-      localPath: photo.localPath,
-      originalUrl: photo.originalUrl,
-    );
+    final path = PhotoService.existingPath(photo.localPath);
     if (path == null) {
       return BenchCase(photo: photo, error: '写真ファイルが見つかりません');
     }

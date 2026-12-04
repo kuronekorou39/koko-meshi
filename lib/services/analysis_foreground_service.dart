@@ -24,7 +24,7 @@ class AnalysisForegroundService {
   static const _notificationTitle = 'ココメシ';
 
   /// FlutterForegroundTask.init は静的フィールドを設定するだけの軽量処理。
-  /// AIモードがオフ/クラウドのときは呼ばれないよう、初回start時に一度だけ行う。
+  /// AIがオフのときは呼ばれないよう、初回start時に一度だけ行う。
   static bool _initialized = false;
 
   /// サービス起動中かどうか(このラッパー側での追跡)。起動に失敗した場合や

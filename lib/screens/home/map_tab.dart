@@ -1393,7 +1393,6 @@ class _MapTabState extends ConsumerState<MapTab> {
                 ? CachedPhotoImage(
                     localPath: firstPhoto.localPath,
                     thumbnailPath: firstPhoto.thumbnailUrl,
-                    originalUrl: firstPhoto.originalUrl,
                     width: 48,
                     height: 48,
                     fullQuality: false,
@@ -1454,7 +1453,6 @@ class _MapTabState extends ConsumerState<MapTab> {
                     child: CachedPhotoImage(
                       localPath: photo.localPath,
                       thumbnailPath: photo.thumbnailUrl,
-                      originalUrl: photo.originalUrl,
                       width: 120,
                       height: 120,
                       fullQuality: false,

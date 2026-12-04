@@ -16,7 +16,7 @@ import 'app_settings_service.dart';
 import 'device_capability.dart';
 import 'gemma_ondevice_service.dart';
 import 'meal_stats.dart';
-import 'photo_cache_service.dart';
+import 'photo_service.dart';
 
 class AiAnalysisService {
   /// バッチの排他制御。トリガーは複数ある(起動時/保存時/モデルDL完了時/
@@ -189,23 +189,18 @@ class AiAnalysisService {
     final photo = await _claim(queued.id);
     if (photo == null) return;
     try {
-      // ローカル実体が無い写真(クラウド後削除・復元レコード等)は
-      // クラウドのオリジナルをDLして解析する(表示系と同じフォールバック)
-      var path = await PhotoCacheService.getOriginalPath(
-        localPath: photo.localPath,
-        originalUrl: photo.originalUrl,
-      );
+      var path = PhotoService.existingPath(photo.localPath);
 
-      // オリジナルが失われていても、サムネイルは残っていることが多い
-      // (一覧に写真が出ているのはそのため)。解析はどうせ長辺768pxへ縮めて
-      // からモデルへ渡すので、600pxのサムネイルでも実用になる。
-      // 精度は多少落ちるが、結果が何も出ないより明らかに良い
+      // オリジナルが失われていても(クラウド同期のころの記録など)、
+      // サムネイルは残っていることが多い(一覧に写真が出ているのはそのため)。
+      // 解析はどうせ長辺768pxへ縮めてからモデルへ渡すので、600pxの
+      // サムネイルでも実用になる。精度は多少落ちるが、結果が何も出ないより
+      // 明らかに良い
       if (path == null) {
-        final thumb = photo.thumbnailUrl;
-        if (thumb != null && thumb.isNotEmpty && await File(thumb).exists()) {
+        path = PhotoService.existingPath(photo.thumbnailUrl);
+        if (path != null) {
           debugPrint('[AI] original missing; falling back to thumbnail '
               'for ${photo.id}');
-          path = thumb;
         }
       }
 
@@ -316,11 +311,8 @@ class AiAnalysisService {
     String firstName,
   ) async {
     try {
-      final path = await PhotoCacheService.getOriginalPath(
-        localPath: photo.localPath,
-        originalUrl: photo.originalUrl,
-      );
-      final source = path ?? photo.thumbnailUrl;
+      final source = PhotoService.existingPath(photo.localPath) ??
+          PhotoService.existingPath(photo.thumbnailUrl);
       if (source == null) return;
 
       final bytes = await File(source).readAsBytes();

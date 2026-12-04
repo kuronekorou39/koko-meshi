@@ -25,11 +25,11 @@ import '../../widgets/meal_type_picker.dart';
 import '../editor/photo_edit_core.dart';
 import '../editor/photo_editor_screen.dart';
 
+/// ライブラリから選んだ写真を、食事ごとに分けて記録する画面
 class CaptureScreen extends ConsumerStatefulWidget {
   final List<XFile>? initialPhotos;
-  final bool fromLibrary;
 
-  const CaptureScreen({super.key, this.initialPhotos, this.fromLibrary = false});
+  const CaptureScreen({super.key, this.initialPhotos});
 
   @override
   ConsumerState<CaptureScreen> createState() => _CaptureScreenState();
@@ -458,14 +458,9 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       child: SizedBox(
         width: double.infinity,
         child: TextButton.icon(
-          onPressed: widget.fromLibrary ? _pickFromLibrary : _takePhoto,
-          icon: Icon(
-            widget.fromLibrary
-                ? Icons.photo_library_outlined
-                : Icons.add_a_photo_outlined,
-            size: 18,
-          ),
-          label: Text(widget.fromLibrary ? 'ライブラリから追加' : '追加撮影'),
+          onPressed: _pickFromLibrary,
+          icon: const Icon(Icons.photo_library_outlined, size: 18),
+          label: const Text('ライブラリから追加'),
           style: TextButton.styleFrom(
             foregroundColor: tokens.textMuted,
             padding: const EdgeInsets.symmetric(vertical: 14),
@@ -666,22 +661,6 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       colorFilter: ColorFilter.matrix(buildEditColorMatrix(filter)),
       child: image,
     );
-  }
-
-  Future<void> _takePhoto() async {
-    final photo = await PhotoService.takePhoto();
-    if (photo == null) return;
-    // いま撮った写真にもEXIFが入る。読まないと日時不明の扱いになる
-    final item = _SelectedPhoto(photo);
-    final exif = await PhotoService.readExifData(photo.path);
-    item.exifDateTime = exif.dateTime;
-    item.exifLatitude = exif.latitude;
-    item.exifLongitude = exif.longitude;
-    if (!mounted) return;
-    setState(() {
-      _selectedPhotos.add(item);
-      _regroup();
-    });
   }
 
   Future<void> _pickFromLibrary() async {

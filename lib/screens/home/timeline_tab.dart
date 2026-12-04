@@ -290,10 +290,7 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
   Future<void> _defaultLibraryPressed() async {
     final photos = await PhotoService.pickPhotos();
     if (photos.isEmpty || !mounted) return;
-    context.push('/capture', extra: {
-      'photos': photos,
-      'fromLibrary': true,
-    });
+    context.push('/capture', extra: photos);
   }
 
   void _cycleViewMode() {

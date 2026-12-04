@@ -14,7 +14,8 @@ class AppFeatures {
   ///       --target-platform android-arm64,android-arm
   ///
   /// CIのリリースビルド(.github/workflows/release.yml)は渡していないので、
-  /// 配布物では自動的に「準備中」表示になる。
+  /// 配布物では検索のボタンごと出ない(「準備中」の表示は App Review で
+  /// 差し戻しの対象になるので置かない)。
   static const placeSearch =
       bool.fromEnvironment('PLACE_SEARCH', defaultValue: false);
 

@@ -19,12 +19,13 @@ enum TimeBand {
   final int fromHour;
   final int toHour;
 
-  static TimeBand ofHour(int hour) {
-    if (hour >= 4 && hour < 11) return TimeBand.morning;
-    if (hour >= 11 && hour < 16) return TimeBand.noon;
-    if (hour >= 16 && hour < 23) return TimeBand.evening;
-    return TimeBand.night;
-  }
+  /// [hour] 時(0〜23)が入る時間帯。区切りは各帯の [fromHour]〜[toHour]
+  /// (深夜は日をまたぐ)
+  static TimeBand ofHour(int hour) => values.firstWhere(
+        (band) => band.fromHour < band.toHour
+            ? hour >= band.fromHour && hour < band.toHour
+            : hour >= band.fromHour || hour < band.toHour,
+      );
 }
 
 /// 料理ジャンルのまとめ方。

@@ -2,12 +2,17 @@ import 'dart:convert';
 
 import '../database/photo_paths.dart';
 
+/// 食事の写真1枚と、その解析の結果。
+///
+/// DBの meal_photos には、クラウド同期のころの列(original_url・
+/// upload_status)が残っている。original_url は取り寄せてあった原本の
+/// 取り込み([LocalDatabase.photosWithOriginalUrl])でだけ読み、ここでは
+/// 持たない
 class MealPhoto {
   final String id;
   final String mealLogId;
   final String localPath;
   final String? originalLocalPath; // 編集前のオリジナル画像パス
-  final String? originalUrl;
   final String? thumbnailUrl;
   /// pending / processing / completed / failed / skipped / unavailable
   ///
@@ -31,7 +36,6 @@ class MealPhoto {
   final int? userCorrectedPrice;
   final int? userCorrectedCalories;
   final String? aiHint; // 再解析時にユーザーが与える料理特定のキーワード(ローカル専用)
-  final String uploadStatus; // pending / uploaded
   final bool skipAi; // AI解析をスキップ（顔写真など）
   final String? editParamsJson; // 切り抜き編集パラメータ（JSON）
   final DateTime shotAt;
@@ -44,7 +48,6 @@ class MealPhoto {
     required this.mealLogId,
     required this.localPath,
     this.originalLocalPath,
-    this.originalUrl,
     this.thumbnailUrl,
     this.aiStatus = 'pending',
     this.aiError,
@@ -59,7 +62,6 @@ class MealPhoto {
     this.userCorrectedPrice,
     this.userCorrectedCalories,
     this.aiHint,
-    this.uploadStatus = 'pending',
     this.skipAi = false,
     this.editParamsJson,
     required this.shotAt,
@@ -101,7 +103,6 @@ class MealPhoto {
       'meal_log_id': mealLogId,
       'local_path': PhotoPaths.toStored(localPath),
       'original_local_path': _stored(originalLocalPath),
-      'original_url': originalUrl,
       'thumbnail_url': _stored(thumbnailUrl),
       'ai_status': aiStatus,
       'ai_error': aiError,
@@ -116,7 +117,6 @@ class MealPhoto {
       'user_corrected_price': userCorrectedPrice,
       'user_corrected_calories': userCorrectedCalories,
       'ai_hint': aiHint,
-      'upload_status': uploadStatus,
       'skip_ai': skipAi ? 1 : 0,
       'edit_params': editParamsJson,
       'shot_at': shotAt.toIso8601String(),
@@ -132,7 +132,6 @@ class MealPhoto {
       mealLogId: map['meal_log_id'] as String,
       localPath: PhotoPaths.resolve(map['local_path'] as String),
       originalLocalPath: _resolved(map['original_local_path'] as String?),
-      originalUrl: map['original_url'] as String?,
       thumbnailUrl: _resolved(map['thumbnail_url'] as String?),
       aiStatus: map['ai_status'] as String? ?? 'pending',
       aiError: map['ai_error'] as String?,
@@ -147,7 +146,6 @@ class MealPhoto {
       userCorrectedPrice: map['user_corrected_price'] as int?,
       userCorrectedCalories: map['user_corrected_calories'] as int?,
       aiHint: map['ai_hint'] as String?,
-      uploadStatus: map['upload_status'] as String? ?? 'pending',
       skipAi: (map['skip_ai'] as int?) == 1,
       editParamsJson: map['edit_params'] as String?,
       shotAt: DateTime.parse(map['shot_at'] as String),
@@ -171,7 +169,6 @@ class MealPhoto {
   MealPhoto copyWith({
     String? localPath,
     String? originalLocalPath,
-    String? originalUrl,
     String? thumbnailUrl,
     String? aiStatus,
     String? aiError,
@@ -195,7 +192,6 @@ class MealPhoto {
     bool clearUserCorrections = false,
     String? aiHint,
     bool clearAiHint = false,
-    String? uploadStatus,
     bool? skipAi,
     String? editParamsJson,
     bool clearEditParams = false,
@@ -208,7 +204,6 @@ class MealPhoto {
       mealLogId: mealLogId,
       localPath: localPath ?? this.localPath,
       originalLocalPath: originalLocalPath ?? this.originalLocalPath,
-      originalUrl: originalUrl ?? this.originalUrl,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       aiStatus: aiStatus ?? this.aiStatus,
       aiError: pick(aiError, clearAiError, this.aiError),
@@ -230,7 +225,6 @@ class MealPhoto {
       userCorrectedCalories: pick(userCorrectedCalories, clearUserCorrections,
           this.userCorrectedCalories),
       aiHint: pick(aiHint, clearAiHint, this.aiHint),
-      uploadStatus: uploadStatus ?? this.uploadStatus,
       skipAi: skipAi ?? this.skipAi,
       editParamsJson: pick(editParamsJson, clearEditParams, this.editParamsJson),
       shotAt: shotAt,

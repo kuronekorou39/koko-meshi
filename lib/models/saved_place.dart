@@ -4,7 +4,8 @@ class SavedPlace {
   final String name;
   final double latitude;
   final double longitude;
-  final String iconType; // home / friend / custom
+  /// 'home'(自宅) か 'favorite'(お気に入り)。いまの画面はこの2つしか作らない
+  final String iconType;
   final DateTime createdAt;
 
   const SavedPlace({

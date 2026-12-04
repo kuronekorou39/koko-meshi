@@ -5,7 +5,7 @@ import 'package:gal/gal.dart';
 
 import '../../models/meal_photo.dart';
 import '../../services/app_settings_service.dart';
-import '../../services/photo_cache_service.dart';
+import '../../services/photo_service.dart';
 import '../../services/photo_export_service.dart';
 import '../../widgets/side_gutter.dart';
 
@@ -112,13 +112,9 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     setState(() => _downloading = true);
 
     try {
-      // フル画質のパスを取得（クラウドからDLも含む）
-      final path = await PhotoCacheService.getDisplayPath(
-        localPath: photo.localPath,
-        thumbnailPath: photo.thumbnailUrl,
-        originalUrl: photo.originalUrl,
-        fullQuality: true,
-      );
+      // フル画質のパス(原本が無ければサムネイル)
+      final path = PhotoService.existingPath(photo.localPath) ??
+          PhotoService.existingPath(photo.thumbnailUrl);
 
       if (path == null || !File(path).existsSync()) {
         if (mounted) {
@@ -327,12 +323,8 @@ class _PhotoPageState extends State<_PhotoPage> {
   }
 
   Future<void> _loadPhoto() async {
-    final path = await PhotoCacheService.getDisplayPath(
-      localPath: widget.photo.localPath,
-      thumbnailPath: widget.photo.thumbnailUrl,
-      originalUrl: widget.photo.originalUrl,
-      fullQuality: true,
-    );
+    final path = PhotoService.existingPath(widget.photo.localPath) ??
+        PhotoService.existingPath(widget.photo.thumbnailUrl);
     if (mounted) {
       setState(() {
         _path = path;

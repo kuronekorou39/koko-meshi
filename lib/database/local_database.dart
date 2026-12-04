@@ -452,14 +452,19 @@ class LocalDatabase {
     return maps.map((m) => MealPhoto.fromMap(m)).toList();
   }
 
-  static Future<List<MealPhoto>> getPendingUploadPhotos() async {
+  /// クラウド同期のころの原本のURLが残っている写真。取り寄せてあった
+  /// 原本を取り込むのに使う([LegacyPhotoCache])
+  static Future<List<({MealPhoto photo, String originalUrl})>>
+      photosWithOriginalUrl() async {
     final db = await database;
-    final maps = await db.query(
+    final rows = await db.query(
       'meal_photos',
-      where: 'upload_status = ?',
-      whereArgs: ['pending'],
+      where: "original_url IS NOT NULL AND original_url != ''",
     );
-    return maps.map((m) => MealPhoto.fromMap(m)).toList();
+    return [
+      for (final row in rows)
+        (photo: MealPhoto.fromMap(row), originalUrl: row['original_url'] as String),
+    ];
   }
 
   /// 写真の行を、**いまの行を元に**書き換える。写真の行を書き換える入口は
