@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:koko_meshi/screens/home/update_banner.dart';
+import 'package:koko_meshi/screens/home/timeline/update_banner.dart';
 import 'package:koko_meshi/screens/settings/settings_footer.dart';
 import 'package:koko_meshi/services/app_settings_service.dart';
 import 'package:koko_meshi/services/update_service.dart';

@@ -18,7 +18,7 @@ import '../../services/photo_service.dart';
 import '../../widgets/coach_mark.dart';
 import '../capture/camera_screen.dart';
 import 'home_rail.dart';
-import 'timeline_tab.dart';
+import 'timeline/timeline_tab.dart';
 import 'map/map_tab.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {

@@ -6,7 +6,7 @@ import 'package:koko_meshi/models/meal_log.dart';
 import 'package:koko_meshi/models/meal_type.dart';
 import 'package:koko_meshi/providers/meal_providers.dart';
 import 'package:koko_meshi/screens/home/home_rail.dart';
-import 'package:koko_meshi/screens/home/timeline_tab.dart';
+import 'package:koko_meshi/screens/home/timeline/timeline_tab.dart';
 import 'package:koko_meshi/services/app_settings_service.dart';
 import 'package:koko_meshi/theme/app_theme.dart';
 import 'package:koko_meshi/widgets/meal_card.dart';

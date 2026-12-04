@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../providers/update_providers.dart';
-import '../../theme/app_theme.dart';
+import '../../../providers/update_providers.dart';
+import '../../../theme/app_theme.dart';
 
 /// 新しいバージョンの知らせ。一覧のいちばん上に出す。
 ///
