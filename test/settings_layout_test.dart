@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koko_meshi/models/saved_place.dart';
+import 'package:koko_meshi/providers/meal_providers.dart';
 import 'package:koko_meshi/screens/settings/settings_screen.dart';
 import 'package:koko_meshi/screens/settings/settings_widgets.dart';
 import 'package:koko_meshi/services/app_settings_service.dart';
@@ -22,12 +24,20 @@ void main() {
     );
   });
 
-  Future<void> pumpSettings(WidgetTester tester, Size size) async {
+  Future<void> pumpSettings(
+    WidgetTester tester,
+    Size size, {
+    List<SavedPlace>? places,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          if (places != null)
+            savedPlacesProvider.overrideWith((ref) async => places),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(null),
           home: const SettingsScreen(),
@@ -73,8 +83,7 @@ void main() {
     });
   }
 
-  testWidgets('このアプリについてから、プライバシーポリシーとライセンスへ行ける',
-      (tester) async {
+  testWidgets('このアプリについてから、プライバシーポリシーとライセンスへ行ける', (tester) async {
     await pumpSettings(tester, const Size(390, 800));
 
     await tester.tap(find.text('このアプリについて'));
@@ -84,5 +93,38 @@ void main() {
     await tester.tap(find.text('ライセンス'));
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
+  });
+  testWidgets('保存した場所の升は件数を出し、押すと一覧を開く', (tester) async {
+    final at = DateTime(2026, 7, 1);
+    await pumpSettings(
+      tester,
+      const Size(390, 800),
+      places: [
+        SavedPlace(
+          id: 'home',
+          name: '自宅',
+          latitude: 35,
+          longitude: 139,
+          iconType: 'home',
+          createdAt: at,
+        ),
+        SavedPlace(
+          id: 'p1',
+          name: '会社',
+          latitude: 35.1,
+          longitude: 139.1,
+          iconType: 'favorite',
+          createdAt: at,
+        ),
+      ],
+    );
+
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tap(find.text('保存した場所'));
+    await tester.pumpAndSettle();
+    expect(find.text('自宅'), findsOneWidget);
+    expect(find.text('会社'), findsOneWidget);
+    expect(find.byTooltip('削除'), findsNWidgets(2));
   });
 }

@@ -31,6 +31,9 @@ class BentoTile extends StatelessWidget {
   /// 升どうし・升と箱の間のすき間
   static const double gap = 8;
 
+  /// 小さい升(アイコンと名前だけ)の中身を崩さずに組める最小の大きさ
+  static const smallMinSize = Size(108, 112);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -56,6 +59,92 @@ class BentoTile extends StatelessWidget {
               child: Padding(padding: const EdgeInsets.all(14), child: child),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 升の左上に置くアイコン
+class BentoTileIcon extends StatelessWidget {
+  const BentoTileIcon(this.icon, {super.key, this.color});
+
+  final IconData icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Icon(icon, size: 22, color: color);
+}
+
+/// 升の名前
+class BentoTileLabel extends StatelessWidget {
+  const BentoTileLabel(this.text, {super.key, this.color});
+
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      fontSize: 13.5,
+      fontWeight: FontWeight.w700,
+      height: 1.25,
+      color: color,
+    ),
+  );
+}
+
+/// 押すたびに入り切りする升。入っているときは地の色を変えて見せる
+class BentoToggleTile extends StatelessWidget {
+  const BentoToggleTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tokens = KokoTokens.of(context);
+    final fg = value ? scheme.onSecondaryContainer : null;
+
+    return Semantics(
+      toggled: value,
+      child: BentoTile(
+        minContentSize: BentoTile.smallMinSize,
+        color: value ? scheme.secondaryContainer : null,
+        onTap: () => onChanged(!value),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                BentoTileIcon(icon, color: fg),
+                const Spacer(),
+                Text(
+                  value ? 'ON' : 'OFF',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: value ? fg : tokens.textFaint,
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            BentoTileLabel(label, color: fg),
+          ],
         ),
       ),
     );

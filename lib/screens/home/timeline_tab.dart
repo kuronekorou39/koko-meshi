@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/meal_log.dart';
 import '../../models/meal_photo.dart';
@@ -11,7 +10,6 @@ import '../../providers/meal_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/meal_stats.dart';
-import '../../services/update_service.dart';
 import '../../services/photo_service.dart';
 import '../../widgets/app_logo.dart';
 import '../../widgets/coach_mark.dart';
@@ -19,6 +17,7 @@ import '../../widgets/meal_card.dart';
 import '../../widgets/meal_grid_tile.dart';
 import 'diet_advice_screen.dart';
 import 'home_rail.dart';
+import 'update_banner.dart';
 
 enum ViewMode { list, grid, calendar }
 
@@ -68,20 +67,11 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
   /// この値で高さを固定して、計算と実際のレイアウトがずれないようにする。
   static const double _dateHeaderHeight = 44;
 
-  /// 出ている新しいバージョン(無ければ null)
-  AppUpdate? _update;
-
   /// 表示切替のボタン。案内で囲む相手
   final _viewModeKey = GlobalKey();
 
   /// 表示切替の案内を、いま出そうとしているか(二重に出さないため)
   bool _viewModeTipPending = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkUpdate();
-  }
 
   /// 記録ができたのに表示を切り替えたことが無い人へ、切り替えられることを
   /// 一度だけ教える。撮影や確認の画面が上に載っている間は出さず、一覧に
@@ -129,62 +119,6 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
     });
   }
 
-  /// 新しいバージョンの知らせ。
-  ///
-  /// ストア配布ではないので、更新に気づく手段がアプリの中にしか無い。
-  /// ただし記録の邪魔をしたいわけではないので、閉じたらその版では出さない。
-  Future<void> _checkUpdate() async {
-    final update = await UpdateService.check();
-    if (mounted) setState(() => _update = update);
-  }
-
-  Widget _buildUpdateBanner() {
-    final update = _update;
-    if (update == null || update.dismissed) return const SizedBox.shrink();
-
-    final tokens = KokoTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-
-    return Material(
-      color: scheme.primaryContainer,
-      child: InkWell(
-        onTap: () => launchUrl(
-          Uri.parse(update.url),
-          mode: LaunchMode.externalApplication,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-          child: Row(
-            children: [
-              Icon(Icons.system_update_alt,
-                  size: 18, color: scheme.onPrimaryContainer),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '新しいバージョン v${update.version} があります',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                color: tokens.textMuted,
-                tooltip: '閉じる',
-                onPressed: () async {
-                  await UpdateService.dismiss(update.version);
-                  if (mounted) setState(() => _update = null);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final mealLogsAsync = ref.watch(mealLogsProvider);
@@ -229,7 +163,7 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
               bottom: false,
               child: Column(
                 children: [
-                  _buildUpdateBanner(),
+                  const UpdateBanner(),
                   Expanded(
                     child: mealLogsAsync.when(
                       skipLoadingOnReload: true,

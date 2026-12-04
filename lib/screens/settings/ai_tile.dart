@@ -1,0 +1,321 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../providers/app_settings_providers.dart';
+import '../../services/ai_log.dart';
+import '../../services/app_settings_service.dart';
+import '../../services/device_capability.dart';
+import '../../services/gemma_download_manager.dart';
+import '../../services/gemma_ondevice_service.dart';
+import '../../theme/app_theme.dart';
+import 'settings_widgets.dart';
+
+/// AIの升(いちばん大きい升)。自動解析の入り切りと、モデルの状態
+class AiTile extends ConsumerWidget {
+  const AiTile({super.key});
+
+  /// 中身を崩さずに組める最小の大きさ
+  static const _minContentSize = Size(210, 320);
+
+  /// AIで自動解析するか(= 端末内Gemmaを使うか)。オンに戻すと、オフの間に
+  /// 溜まった写真の解析が始まる
+  Future<void> _setEnabled(WidgetRef ref, bool enabled) => ref
+      .read(aiModeProvider.notifier)
+      .set(enabled ? AiAnalysisMode.onDevice : AiAnalysisMode.off);
+
+  Future<void> _download(BuildContext context) async {
+    try {
+      await GemmaDownloadManager.instance.download(GemmaModelKind.e2b);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('モデルのダウンロードに失敗しました: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final tokens = KokoTokens.of(context);
+    final supported = DeviceCapability.onDeviceAi;
+    final aiEnabled = ref.watch(aiModeProvider) == AiAnalysisMode.onDevice;
+    final on = supported && aiEnabled;
+    final fg = on ? scheme.onPrimaryContainer : null;
+
+    return BentoTile(
+      minContentSize: _minContentSize,
+      color: on ? scheme.primaryContainer : null,
+      onTap: supported ? () => _setEnabled(ref, !aiEnabled) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                supported ? Icons.auto_awesome : Icons.phonelink_off,
+                size: 28,
+                color: supported ? fg : tokens.textFaint,
+              ),
+              const Spacer(),
+              if (supported)
+                Switch(
+                  value: aiEnabled,
+                  onChanged: (enabled) => _setEnabled(ref, enabled),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'AIで自動解析',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              color: supported ? fg : tokens.textFaint,
+            ),
+          ),
+          const SizedBox(height: 4),
+          // 何ができるかは料理名が出れば分かる。ここで言う価値があるのは
+          // 「スマホの外に出ない・お金がかからない」の一点だけなので、それだけ残す。
+          // 動かない端末では、3GB落としてから気づかせないよう理由だけ書く
+          Text(
+            supported ? 'このスマホの中だけで動作・無料' : 'この端末では使えません（64bit端末のみ対応）',
+            style: TextStyle(fontSize: 12, color: on ? fg : tokens.textMuted),
+          ),
+          // 状態は升の底に寄せる
+          const Spacer(),
+          if (on) _ModelStatus(fg: fg, onDownload: () => _download(context)),
+        ],
+      ),
+    );
+  }
+}
+
+/// モデルのDL状態に応じた案内。進捗はGemmaDownloadManagerが保持する
+/// ので、DL中に画面を離れて戻っても復元される。
+class _ModelStatus extends StatelessWidget {
+  const _ModelStatus({required this.fg, required this.onDownload});
+
+  /// 升の文字色(入っているときの色。null なら既定)
+  final Color? fg;
+
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final mgr = GemmaDownloadManager.instance;
+    final tokens = KokoTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final small = TextStyle(fontSize: 12, color: fg);
+
+    return ValueListenableBuilder<GemmaDownloadState>(
+      valueListenable: mgr.stateOf(GemmaModelKind.e2b),
+      builder: (context, dl, _) {
+        if (dl.downloading) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: dl.progress / 100,
+                  minHeight: 6,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: 'ダウンロード中 '),
+                    TextSpan(
+                      text: '${dl.progress}%',
+                      style: tokens.numeral.copyWith(fontSize: 12, color: fg),
+                    ),
+                  ],
+                ),
+                style: small,
+              ),
+            ],
+          );
+        }
+        return ValueListenableBuilder<bool?>(
+          valueListenable: mgr.installedOf(GemmaModelKind.e2b),
+          builder: (context, installed, _) {
+            const model = GemmaModelKind.e2b;
+            if (installed == true) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _AiLogLink(fg: fg),
+                  Row(
+                    children: [
+                      Icon(Icons.check_circle, size: 15, color: fg),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          model.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: small,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 何を、どこから、どれだけ落とすのか。数GBを落とさせる
+                // 前に、これだけは見せておく
+                Text(
+                  '${model.label}・${model.approxSize}\n'
+                  '${Uri.parse(model.url).host} から取得',
+                  style: small,
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: onDownload,
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: const Text('ダウンロード'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('Wi-Fi 推奨', style: small),
+                // 失敗したことだけを升に出し、詳細(HTTPコード等)は押して
+                // 全文を読めるようにする。升は送れないので長文を置けないが、
+                // 実機で原因を読む手段は残す(パッケージ側のログは
+                // リリースビルドでは消えている)
+                if (dl.error case final error?)
+                  TextButton.icon(
+                    onPressed: () => _showDownloadError(context, error),
+                    style: TextButton.styleFrom(
+                      foregroundColor: scheme.error,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.error_outline, size: 16),
+                    label: const Text(
+                      '失敗しました（詳細）',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                _AiLogLink(fg: fg),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// ダウンロードの失敗の全文。コピーして貼れるようにしておく
+void _showDownloadError(BuildContext context, String error) {
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('ダウンロードに失敗しました'),
+      content: SingleChildScrollView(
+        child: SelectableText(
+          error,
+          style: const TextStyle(fontSize: 12, height: 1.5),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('閉じる'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// AIの経過ログへの入口。記録が無いうちは出さない
+class _AiLogLink extends StatelessWidget {
+  const _AiLogLink({required this.fg});
+
+  final Color? fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: AiLog.instance.revision,
+      builder: (context, _, child) {
+        if (AiLog.instance.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: TextButton.icon(
+            onPressed: () => _showAiLog(context),
+            style: TextButton.styleFrom(
+              foregroundColor: fg,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(Icons.receipt_long_outlined, size: 16),
+            label: const Text('AIの記録', style: TextStyle(fontSize: 12)),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// AIの経過ログ(DL・ロード・解析)を見せる。
+/// iOS実機ではPCからログを読めないので、ここからコピーして貼れることが
+/// 唯一の切り分け手段になる
+void _showAiLog(BuildContext context) {
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('AIの記録'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: SelectableText(
+            AiLog.instance.text,
+            style: const TextStyle(fontSize: 11, height: 1.5),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            AiLog.instance.clear();
+            Navigator.pop(context);
+          },
+          child: const Text('消す'),
+        ),
+        TextButton(
+          onPressed: () async {
+            // ダイアログを閉じるとこの context は無効になるので、
+            // スナックバー用の messenger は await の前に掴んでおく
+            final messenger = ScaffoldMessenger.of(context);
+            final navigator = Navigator.of(context);
+            await Clipboard.setData(ClipboardData(text: AiLog.instance.text));
+            navigator.pop();
+            messenger.showSnackBar(const SnackBar(content: Text('記録をコピーしました')));
+          },
+          child: const Text('コピー'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('閉じる'),
+        ),
+      ],
+    ),
+  );
+}
