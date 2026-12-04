@@ -153,6 +153,11 @@ class MealPhoto {
     );
   }
 
+  /// 一部を差し替えた写しを返す。
+  ///
+  /// null を渡した値は元のまま残る。消したい値は `clear〜` で消す。
+  /// `clear〜` と新しい値を両方渡したときは新しい値が入る(「前の値は
+  /// 引き継がず、これで置き換える」を1回で書ける)。
   MealPhoto copyWith({
     String? localPath,
     String? originalLocalPath,
@@ -167,8 +172,13 @@ class MealPhoto {
     String? aiCuisineGenre,
     String? aiModel,
     String? aiConfidence,
+    bool clearConfidence = false,
     String? aiCandidates,
     bool clearCandidates = false,
+
+    /// 解析の結果(料理名・推定値・ジャンル・モデル・確からしさ・候補)を
+    /// 消す。新しい結果で置き換えるときに、前の結果の値が混ざらないように
+    bool clearAiResult = false,
     String? userCorrectedName,
     int? userCorrectedPrice,
     int? userCorrectedCalories,
@@ -180,6 +190,9 @@ class MealPhoto {
     String? editParamsJson,
     bool clearEditParams = false,
   }) {
+    T? pick<T>(T? value, bool clear, T? current) =>
+        value ?? (clear ? null : current);
+
     return MealPhoto(
       id: id,
       mealLogId: mealLogId,
@@ -188,26 +201,28 @@ class MealPhoto {
       originalUrl: originalUrl ?? this.originalUrl,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       aiStatus: aiStatus ?? this.aiStatus,
-      aiError: clearAiError ? null : (aiError ?? this.aiError),
-      aiMenuName: aiMenuName ?? this.aiMenuName,
-      aiEstimatedPrice: aiEstimatedPrice ?? this.aiEstimatedPrice,
-      aiEstimatedCalories: aiEstimatedCalories ?? this.aiEstimatedCalories,
-      aiCuisineGenre: aiCuisineGenre ?? this.aiCuisineGenre,
-      aiModel: aiModel ?? this.aiModel,
-      aiConfidence: aiConfidence ?? this.aiConfidence,
-      aiCandidates:
-          clearCandidates ? null : (aiCandidates ?? this.aiCandidates),
+      aiError: pick(aiError, clearAiError, this.aiError),
+      aiMenuName: pick(aiMenuName, clearAiResult, this.aiMenuName),
+      aiEstimatedPrice:
+          pick(aiEstimatedPrice, clearAiResult, this.aiEstimatedPrice),
+      aiEstimatedCalories:
+          pick(aiEstimatedCalories, clearAiResult, this.aiEstimatedCalories),
+      aiCuisineGenre: pick(aiCuisineGenre, clearAiResult, this.aiCuisineGenre),
+      aiModel: pick(aiModel, clearAiResult, this.aiModel),
+      aiConfidence: pick(
+          aiConfidence, clearConfidence || clearAiResult, this.aiConfidence),
+      aiCandidates: pick(
+          aiCandidates, clearCandidates || clearAiResult, this.aiCandidates),
       userCorrectedName:
-          clearUserCorrections ? null : (userCorrectedName ?? this.userCorrectedName),
-      userCorrectedPrice:
-          clearUserCorrections ? null : (userCorrectedPrice ?? this.userCorrectedPrice),
-      userCorrectedCalories: clearUserCorrections
-          ? null
-          : (userCorrectedCalories ?? this.userCorrectedCalories),
-      aiHint: clearAiHint ? null : (aiHint ?? this.aiHint),
+          pick(userCorrectedName, clearUserCorrections, this.userCorrectedName),
+      userCorrectedPrice: pick(
+          userCorrectedPrice, clearUserCorrections, this.userCorrectedPrice),
+      userCorrectedCalories: pick(userCorrectedCalories, clearUserCorrections,
+          this.userCorrectedCalories),
+      aiHint: pick(aiHint, clearAiHint, this.aiHint),
       uploadStatus: uploadStatus ?? this.uploadStatus,
       skipAi: skipAi ?? this.skipAi,
-      editParamsJson: clearEditParams ? null : (editParamsJson ?? this.editParamsJson),
+      editParamsJson: pick(editParamsJson, clearEditParams, this.editParamsJson),
       shotAt: shotAt,
       latitude: latitude,
       longitude: longitude,

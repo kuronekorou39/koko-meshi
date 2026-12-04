@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/meal_photo.dart';
+import '../providers/app_settings_providers.dart';
 import '../services/app_settings_service.dart';
 import '../services/device_capability.dart';
 import '../services/gemma_download_manager.dart';
@@ -50,6 +52,7 @@ enum MealAiState {
 MealAiState resolveMealAiState(
   List<MealPhoto> photos, {
   required bool? modelInstalled,
+  required AiAnalysisMode aiMode,
 }) {
   final waiting = photos
       .where((p) =>
@@ -60,7 +63,7 @@ MealAiState resolveMealAiState(
     // 解析が始まらない条件は processing にも効かせる。アプリが解析中に
     // 落とされた写真は processing のまま残るため、ここを見ないと
     // 「モデルが無いのに回り続ける」が再発する
-    if (AppSettings.aiMode == AiAnalysisMode.off) return MealAiState.aiOff;
+    if (aiMode == AiAnalysisMode.off) return MealAiState.aiOff;
     // モデルを落としても動かないので、未DLより先に伝える
     if (!DeviceCapability.onDeviceAi) return MealAiState.deviceUnsupported;
     if (modelInstalled == false) return MealAiState.modelMissing;
@@ -92,7 +95,7 @@ bool hasMealAiStatus(List<MealPhoto> photos) => photos.any((p) =>
 /// 料理名がすでに出ている食事では記号だけを名前の後ろに添える
 /// ([showLabel] = false)。複数枚のうち1枚だけ解析が終わった食事で
 /// 表示が消えてしまわないようにするため。
-class MealAiStatusLine extends StatelessWidget {
+class MealAiStatusLine extends ConsumerWidget {
   const MealAiStatusLine({
     super.key,
     required this.photos,
@@ -109,21 +112,31 @@ class MealAiStatusLine extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // 全部解析済みなら何も要らない。ここで抜けておくと、関係の無い食事の
     // カードから端末内モデルの状態を購読しにいかずに済む
     if (!hasMealAiStatus(photos)) return const SizedBox.shrink();
+    final aiMode = ref.watch(aiModeProvider);
 
     return ValueListenableBuilder<bool?>(
       valueListenable:
           GemmaDownloadManager.instance.installedOf(GemmaModelKind.e2b),
       builder: (context, installed, _) {
-        final state = resolveMealAiState(photos, modelInstalled: installed);
+        final state = resolveMealAiState(
+          photos,
+          modelInstalled: installed,
+          aiMode: aiMode,
+        );
         if (state == MealAiState.none) return const SizedBox.shrink();
         return _line(state);
       },
     );
   }
+
+  /// 選べる候補が出ているか。候補が1つしか無いとき(名前が曖昧なだけ)に
+  /// 「候補から選べます」と出すと、開いても選ぶものが無い
+  bool get _hasChoices => photos
+      .any((p) => p.needsNameReview && p.candidateNames.length > 1);
 
   Widget _line(MealAiState state) {
     final color = state == MealAiState.failed
@@ -189,7 +202,8 @@ class MealAiStatusLine extends StatelessWidget {
         MealAiState.deviceUnsupported => 'この端末はAI解析に非対応',
         MealAiState.modelMissing => 'AIモデル未ダウンロード',
         MealAiState.failed => 'AI解析に失敗',
-        MealAiState.needsReview => '候補から選べます',
+        MealAiState.needsReview =>
+          _hasChoices ? '候補から選べます' : '料理名を確かめてください',
         MealAiState.none => '',
       };
 }

@@ -105,6 +105,8 @@ AnalysisVerdict judgeAnalysis(
       hit.add(name);
     }
   }
+  // 1つ目の名前は必ず最初の組を作る。並べ替えたあとも辿れるように覚えておく
+  final firstGroup = groups.first;
 
   // 多く出た答えを優先し、同数なら曖昧でないほうを先に
   groups.sort((a, b) {
@@ -119,14 +121,19 @@ AnalysisVerdict judgeAnalysis(
 
   if (keepFirstAsPrimary) {
     final first = names.first;
-    final head = candidates.indexWhere(
-      (c) => nameSimilarity(c, first) >= _sameAnswerThreshold,
-    );
     // 1つ目が曖昧で、曖昧でない候補が他にあるならそちらを立てる
     final betterExists =
         isVagueName(first) && candidates.any((c) => !isVagueName(c));
-    if (head > 0 && !betterExists) {
-      candidates = [candidates[head], ...candidates]..removeAt(head + 1);
+    if (!betterExists) {
+      // 利用者が見た名前を**そのまま**先頭に置く。組の代表(短い名前)で
+      // 置き換えると、同じ答えの扱いでも「味噌ラーメン」が「ラーメン」に、
+      // 「天ぷらうどん」が「天ぷらそば」に変わってしまう
+      final head = groups.indexOf(firstGroup);
+      candidates = [
+        first,
+        for (var i = 0; i < candidates.length; i++)
+          if (i != head) candidates[i],
+      ];
     }
   }
 

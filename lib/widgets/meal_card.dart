@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/meal_log.dart';
 import '../models/meal_photo.dart';
 import '../models/meal_type.dart';
+import '../services/meal_stats.dart';
 import '../theme/app_theme.dart';
 import '../theme/meal_type_style.dart';
 import 'cached_photo_image.dart';
@@ -151,16 +152,18 @@ class MealCard extends StatelessWidget {
   }
 
   /// 「¥1,280 ・ 650kcal」。どちらも無ければ null。
+  ///
+  /// 金額は写真ごとの値(手で直した値を優先)の合計。記録の totalPrice は
+  /// 書く経路が無く常に空なので、それだけを見ると金額が一度も出ない。
+  /// 振り返りや月の集計と同じ数え方にそろえる
   String? _buildMetaText() {
-    final parts = <String>[];
-    if (mealLog.totalPrice != null) {
-      parts.add('¥${NumberFormat('#,###').format(mealLog.totalPrice)}');
-    }
-    if (photos.any((p) => p.displayCalories != null)) {
-      final total =
-          photos.fold<int>(0, (sum, p) => sum + (p.displayCalories ?? 0));
-      parts.add('${NumberFormat('#,###').format(total)}kcal');
-    }
+    final fmt = NumberFormat('#,###');
+    final price = MealStats.priceOf(mealLog, photos);
+    final calories = MealStats.caloriesOf(photos);
+    final parts = [
+      if (price != null) '¥${fmt.format(price)}',
+      if (calories != null) '${fmt.format(calories)}kcal',
+    ];
     return parts.isEmpty ? null : parts.join(' ・ ');
   }
 

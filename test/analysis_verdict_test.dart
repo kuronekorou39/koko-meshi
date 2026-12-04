@@ -171,5 +171,34 @@ void _keepFirstTests() {
       expect(v.confidence, AnalysisConfidence.high);
       expect(v.candidates, ['鮭の塩焼き定食']);
     });
+
+    // 同じ答えの組の代表は短い名前になる。それで1回目を置き換えると、
+    // 画面に出ていた名前が確認のあとで勝手に変わる
+    test('同じ答えの組でも、1回目の名前を短い名前に置き換えない', () {
+      final v = judgeAnalysis(
+        ['味噌ラーメン', 'ラーメン'],
+        keepFirstAsPrimary: true,
+      );
+      expect(v.primary, '味噌ラーメン');
+      expect(v.candidates, ['味噌ラーメン']);
+    });
+
+    test('組の中で別の料理に寄せられても、1回目の名前のまま', () {
+      final v = judgeAnalysis(
+        ['天ぷらうどん', '天ぷらそば'],
+        keepFirstAsPrimary: true,
+      );
+      expect(v.primary, '天ぷらうどん');
+    });
+
+    test('1回目が2番目の組に回っても、そのまま先頭に置き、他の候補は残す', () {
+      final v = judgeAnalysis(
+        ['味噌ラーメン', '唐揚げ弁当', '唐揚げ定食', 'ラーメン'],
+        keepFirstAsPrimary: true,
+      );
+      expect(v.primary, '味噌ラーメン');
+      expect(v.candidates, ['味噌ラーメン', '唐揚げ弁当']);
+      expect(v.needsReview, isTrue);
+    });
   });
 }

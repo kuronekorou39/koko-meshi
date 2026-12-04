@@ -265,6 +265,9 @@ class BackupService {
       );
     } finally {
       await backupDb.close();
+      // 行を直に足したので、どの表が変わったかを個別には知らせていない。
+      // 一覧・地図・マイプレイスをまとめて読み直させる
+      DbChanges.all();
     }
   }
 

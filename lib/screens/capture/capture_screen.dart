@@ -16,7 +16,6 @@ import '../../models/meal_log.dart';
 import '../../models/meal_photo.dart';
 import '../../models/meal_type.dart';
 import '../../models/saved_place.dart';
-import '../../providers/meal_providers.dart';
 import '../../services/ai_analysis_service.dart';
 import '../../services/location_service.dart';
 import '../../services/photo_grouping.dart';
@@ -846,8 +845,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         }
       }
 
-      // 一覧を更新して画面を閉じる
-      ref.read(mealLogsProvider.notifier).refresh();
+      // 一覧は書き込みの知らせで読み直される
       if (mounted) context.pop();
 
       // 焼き込みに失敗した写真があれば通知（オリジナルで保存済み）

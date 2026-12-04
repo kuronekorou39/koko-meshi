@@ -14,7 +14,6 @@ import '../../config/features.dart';
 import '../../database/local_database.dart';
 import '../../models/saved_place.dart';
 import '../../providers/app_settings_providers.dart';
-import '../../providers/meal_providers.dart';
 import '../../services/ai_log.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/backup_service.dart';
@@ -60,16 +59,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   AppUpdate? _update;
   bool _checkingUpdate = false;
 
-  /// AIで自動解析するか(= 端末内Gemmaを使うか)
-  bool _aiEnabled = true;
-
   /// カメラロールに保存する写真へ位置情報を埋め込むか
   bool _exportExifGps = true;
 
   @override
   void initState() {
     super.initState();
-    _aiEnabled = AppSettings.aiMode == AiAnalysisMode.onDevice;
     _exportExifGps = AppSettings.exportExifGps;
     _loadSavedPlaces();
     _loadStats();
@@ -88,11 +83,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Future<void> _setAiEnabled(bool enabled) async {
-    await AppSettings.setAiMode(
-        enabled ? AiAnalysisMode.onDevice : AiAnalysisMode.off);
-    if (mounted) setState(() => _aiEnabled = enabled);
-  }
+  /// AIで自動解析するか(= 端末内Gemmaを使うか)。オンに戻すと、オフの間に
+  /// 溜まった写真の解析が始まる
+  Future<void> _setAiEnabled(bool enabled) => ref
+      .read(aiModeProvider.notifier)
+      .set(enabled ? AiAnalysisMode.onDevice : AiAnalysisMode.off);
 
   Future<void> _setExportExifGps(bool enabled) async {
     await AppSettings.setExportExifGps(enabled);
@@ -413,8 +408,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final result = await BackupService.restore(path);
       if (mounted) Navigator.of(context).pop();
       if (!mounted) return;
-      ref.invalidate(mealLogsProvider);
-      // 復元で場所や写真が増えうる
+      // 一覧や地図は書き込みの知らせで読み直される。この画面の欄は自分で
       _loadSavedPlaces();
       _loadStats();
       await showDialog<void>(
@@ -615,13 +609,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final scheme = Theme.of(context).colorScheme;
     final tokens = KokoTokens.of(context);
     final supported = DeviceCapability.onDeviceAi;
-    final on = supported && _aiEnabled;
+    final aiEnabled = ref.watch(aiModeProvider) == AiAnalysisMode.onDevice;
+    final on = supported && aiEnabled;
     final fg = on ? scheme.onPrimaryContainer : null;
 
     return BentoTile(
       minContentSize: _aiTileMinSize,
       color: on ? scheme.primaryContainer : null,
-      onTap: supported ? () => _setAiEnabled(!_aiEnabled) : null,
+      onTap: supported ? () => _setAiEnabled(!aiEnabled) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -634,7 +629,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const Spacer(),
               if (supported)
-                Switch(value: _aiEnabled, onChanged: _setAiEnabled),
+                Switch(value: aiEnabled, onChanged: _setAiEnabled),
             ],
           ),
           const SizedBox(height: 6),

@@ -8,6 +8,30 @@ import '../models/meal_photo.dart';
 import '../models/restaurant.dart';
 import '../models/saved_place.dart';
 
+/// DBへの書き込みの知らせ。表ごとに、書き換わるたびに数を1つ進める。
+///
+/// 画面や provider はこれを購読して読み直す。書いた側が「誰に知らせるか」を
+/// 覚えておく作りだと、知らせ忘れた画面だけが古いまま残る(解析の結果が
+/// 詳細画面に届かない、編集した写真が一覧で古いまま、など)。
+/// 書き込みは必ず [LocalDatabase] を通るので、ここで一度に知らせる。
+///
+/// 表を分けているのは、解析の結果が1枚書き換わるたびにマイプレイスまで
+/// 読み直さないため。
+class DbChanges {
+  DbChanges._();
+
+  static final mealLogs = ValueNotifier<int>(0);
+  static final mealPhotos = ValueNotifier<int>(0);
+  static final savedPlaces = ValueNotifier<int>(0);
+
+  /// 何が変わったか分からない書き込み(バックアップの復元など)のあと
+  static void all() {
+    mealLogs.value++;
+    mealPhotos.value++;
+    savedPlaces.value++;
+  }
+}
+
 class LocalDatabase {
   static Database? _database;
 
@@ -218,6 +242,7 @@ class LocalDatabase {
   static Future<void> insertMealLog(MealLog log) async {
     final db = await database;
     await db.insert('meal_logs', log.toMap());
+    DbChanges.mealLogs.value++;
   }
 
   static Future<List<MealLog>> getMealLogs() async {
@@ -236,6 +261,7 @@ class LocalDatabase {
   static Future<void> updateMealLog(MealLog log) async {
     final db = await database;
     await db.update('meal_logs', log.toMap(), where: 'id = ?', whereArgs: [log.id]);
+    DbChanges.mealLogs.value++;
   }
 
   /// 写真の行のうち、端末内のファイルを指す列
@@ -252,7 +278,7 @@ class LocalDatabase {
   /// 消すと、行の削除に失敗したときに写真の無い記録が残る)
   static Future<List<String>> deleteMealLog(String id) async {
     final db = await database;
-    return db.transaction((txn) async {
+    final orphaned = await db.transaction((txn) async {
       final rows = await txn.query(
         'meal_photos',
         columns: photoFileColumns,
@@ -283,6 +309,9 @@ class LocalDatabase {
       }
       return orphaned;
     });
+    DbChanges.mealPhotos.value++;
+    DbChanges.mealLogs.value++;
+    return orphaned;
   }
 
   // --- MealPhoto CRUD ---
@@ -290,6 +319,7 @@ class LocalDatabase {
   static Future<void> insertMealPhoto(MealPhoto photo) async {
     final db = await database;
     await db.insert('meal_photos', photo.toMap());
+    DbChanges.mealPhotos.value++;
   }
 
   static Future<MealPhoto?> getMealPhoto(String id) async {
@@ -376,9 +406,39 @@ class LocalDatabase {
     return maps.map((m) => MealPhoto.fromMap(m)).toList();
   }
 
-  static Future<void> updateMealPhoto(MealPhoto photo) async {
+  /// 写真の行を、**いまの行を元に**書き換える。写真の行を書き換える入口は
+  /// これだけにしている。
+  ///
+  /// [change] にはDBから読み直した行が渡る。返した行で全列を書き、null を
+  /// 返したら何も書かない(条件付きの更新に使う)。読みと書きを1つの
+  /// トランザクションで行うので、間に別の書き込みが挟まらない。
+  ///
+  /// 画面や解析が手元に持っている行をそのまま書く作りだと、読んでから
+  /// 書くまでの間に入った書き込み(解析の結果、写真の編集、再解析の依頼)を
+  /// 全列上書きで巻き戻してしまう。
+  ///
+  /// 書いた行を返す。行が無い(消された)か [change] が null を返したら null
+  static Future<MealPhoto?> patchMealPhoto(
+    String id,
+    MealPhoto? Function(MealPhoto current) change,
+  ) async {
     final db = await database;
-    await db.update('meal_photos', photo.toMap(), where: 'id = ?', whereArgs: [photo.id]);
+    final written = await db.transaction((txn) async {
+      final rows = await txn.query(
+        'meal_photos',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final next = change(MealPhoto.fromMap(rows.first));
+      if (next == null) return null;
+      await txn.update('meal_photos', next.toMap(),
+          where: 'id = ?', whereArgs: [id]);
+      return next;
+    });
+    if (written != null) DbChanges.mealPhotos.value++;
+    return written;
   }
 
   // --- Restaurant CRUD ---
@@ -415,6 +475,7 @@ class LocalDatabase {
   static Future<void> insertSavedPlace(SavedPlace place) async {
     final db = await database;
     await db.insert('saved_places', place.toMap());
+    DbChanges.savedPlaces.value++;
   }
 
   static Future<List<SavedPlace>> getSavedPlaces() async {
@@ -426,5 +487,6 @@ class LocalDatabase {
   static Future<void> deleteSavedPlace(String id) async {
     final db = await database;
     await db.delete('saved_places', where: 'id = ?', whereArgs: [id]);
+    DbChanges.savedPlaces.value++;
   }
 }

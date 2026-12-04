@@ -14,6 +14,7 @@ import '../../database/local_database.dart';
 import '../../models/meal_log.dart';
 import '../../models/meal_photo.dart';
 import '../../models/meal_type.dart';
+import '../../providers/app_settings_providers.dart';
 import '../../providers/map_focus_providers.dart';
 import '../../providers/meal_providers.dart';
 import '../../services/ai_analysis_service.dart';
@@ -43,7 +44,6 @@ class MealDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
-  Timer? _refreshTimer;
   int _selectedPhotoIndex = 0;
 
   /// 端末内AIモデル(E2B)がインストール済みか。null=未確認。
@@ -57,7 +57,7 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     super.initState();
     _e2bInstalled.addListener(_onE2bInstalledChanged);
     // 端末内AIモード時のみ最新化を依頼する(結果は_e2bInstalledに反映される)
-    if (AppSettings.aiMode == AiAnalysisMode.onDevice) {
+    if (ref.read(aiModeProvider) == AiAnalysisMode.onDevice) {
       GemmaDownloadManager.instance.refreshInstalled(GemmaModelKind.e2b);
     }
   }
@@ -69,30 +69,17 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
   @override
   void dispose() {
     _e2bInstalled.removeListener(_onE2bInstalledChanged);
-    _refreshTimer?.cancel();
     super.dispose();
-  }
-
-  void _startAutoRefresh(List<MealPhoto> photos) {
-    _refreshTimer?.cancel();
-    final hasPending = photos.any(
-      (p) => p.aiStatus == 'pending' || p.aiStatus == 'processing',
-    );
-    if (hasPending) {
-      _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-        ref.invalidate(mealPhotosProvider(widget.mealLogId));
-      });
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    // 写真や記録が書き換わると(解析の結果・編集・確かめの結果も)、
+    // provider が読み直して描き直される。こちらで見張る必要は無い
     final mealLogAsync = ref.watch(mealLogProvider(widget.mealLogId));
     final photosAsync = ref.watch(mealPhotosProvider(widget.mealLogId));
 
-    // pending写真がある場合、自動リフレッシュ
     photosAsync.whenData((photos) {
-      _startAutoRefresh(photos);
       // indexが範囲外にならないように
       if (_selectedPhotoIndex >= photos.length && photos.isNotEmpty) {
         _selectedPhotoIndex = photos.length - 1;
@@ -308,12 +295,8 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
         onChanged: (selected) => _applyMealType(mealLog, selected),
       );
 
-  Future<void> _applyMealType(MealLog mealLog, MealType selected) async {
-    await LocalDatabase.updateMealLog(mealLog.copyWith(mealType: selected));
-    if (!mounted) return;
-    ref.invalidate(mealLogProvider(widget.mealLogId));
-    ref.read(mealLogsProvider.notifier).refresh();
-  }
+  Future<void> _applyMealType(MealLog mealLog, MealType selected) =>
+      LocalDatabase.updateMealLog(mealLog.copyWith(mealType: selected));
 
   /// 写真セクション: 選択写真 + サムネ一覧
   Widget _buildPhotoSection(List<MealPhoto> photos) {
@@ -462,9 +445,9 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
 
   /// 個別写真のAI解析結果
   Widget _buildPhotoAiResult(MealPhoto photo) {
+    final aiMode = ref.watch(aiModeProvider);
     // AI解析がオフのときは、未解析の写真に「AIオフ + 設定へ」を表示
-    if (AppSettings.aiMode == AiAnalysisMode.off &&
-        photo.aiStatus != 'completed') {
+    if (aiMode == AiAnalysisMode.off && photo.aiStatus != 'completed') {
       return _buildAiOffNotice();
     }
     // 端末内AIが動かない端末では、モデルDLも再解析も意味が無いので入口ごと
@@ -479,7 +462,7 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
       case 'processing':
         // 端末内AIモデルが未ダウンロードだと解析は始まらないので、
         // 「解析中」ではなく設定画面への誘導を出す
-        if (AppSettings.aiMode == AiAnalysisMode.onDevice &&
+        if (aiMode == AiAnalysisMode.onDevice &&
             _e2bInstalled.value == false) {
           return _buildModelMissingNotice();
         }
@@ -738,18 +721,16 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
   ///
   /// 選んだ名前は手修正として保存する(AIの推測より利用者の選択が上)。
   /// あわせてキーワードにも入れて、次に再解析したときの手がかりにする。
-  Future<void> _applyCandidate(MealPhoto photo, String name) async {
-    await LocalDatabase.updateMealPhoto(photo.copyWith(
-      userCorrectedName: name,
-      aiHint: name,
-      aiConfidence: 'high',
-      clearCandidates: true,
-    ));
-    if (!mounted) return;
-    ref.invalidate(mealPhotosProvider(widget.mealLogId));
-    ref.read(mealLogsProvider.notifier).refresh();
-    AiAnalysisService.resultsVersion.value++;
-  }
+  Future<void> _applyCandidate(MealPhoto photo, String name) =>
+      LocalDatabase.patchMealPhoto(
+        photo.id,
+        (cur) => cur.copyWith(
+          userCorrectedName: name,
+          aiHint: name,
+          aiConfidence: 'high',
+          clearCandidates: true,
+        ),
+      );
 
   Widget _buildCompletedResult(MealPhoto photo) {
     final tokens = KokoTokens.of(context);
@@ -937,27 +918,22 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     bool clearHint = false,
     bool clearUserCorrections = false,
   }) async {
-    // DB更新 → 解析起動（ここまではUIに触れないので画面破棄後でも安全）
-    final updated = photo.copyWith(
-      aiStatus: 'pending',
-      skipAi: false,
-      aiHint: aiHint,
-      clearAiHint: clearHint,
-      clearUserCorrections: clearUserCorrections,
+    // DB更新 → 解析起動（UIに触れないので画面破棄後でも安全。表示は
+    // provider が書き込みを受けて描き直す）
+    await LocalDatabase.patchMealPhoto(
+      photo.id,
+      (cur) => cur.copyWith(
+        aiStatus: 'pending',
+        skipAi: false,
+        aiHint: aiHint,
+        clearAiHint: clearHint,
+        clearUserCorrections: clearUserCorrections,
+        // 前の結果に付いていた確からしさと候補は、新しい結果には当てはまらない
+        clearConfidence: true,
+        clearCandidates: true,
+      ),
     );
-    await LocalDatabase.updateMealPhoto(updated);
-
-    AiAnalysisService.processPendingPhotos().then((_) {
-      if (mounted) {
-        ref.invalidate(mealPhotosProvider(widget.mealLogId));
-        ref.read(mealLogsProvider.notifier).refresh();
-      }
-    });
-
-    // 起動直後のUI反映（pending表示への切替）は画面が生きているときだけ
-    if (mounted) {
-      ref.invalidate(mealPhotosProvider(widget.mealLogId));
-    }
+    unawaited(AiAnalysisService.processPendingPhotos());
   }
 
   /// 解析済み写真をキーワード付きで再解析する。
@@ -1138,36 +1114,40 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
       return;
     }
 
-    // 書き戻し直前にDBの最新レコードを取得し、編集関連フィールドだけを重ねる。
-    // 編集セッション中に完了したAI解析結果を全列上書きで巻き戻さないため。
-    final current = await LocalDatabase.getMealPhoto(photo.id);
-    if (current == null) return; // レコードが削除済みなら何もしない
-
-    final oldLocalPath = current.localPath;
-    final oldThumbPath = current.thumbnailUrl;
-    // 真のオリジナルは上書きしない（未設定の場合のみ今回の編集元を記録）
-    final resolvedOriginal = current.originalLocalPath ?? editSource;
-
-    final updated = current.copyWith(
-      localPath: newLocalPath,
-      originalLocalPath: resolvedOriginal,
-      thumbnailUrl: newThumbPath,
-      editParamsJson: jsonEncode(params.toJson()),
-      uploadStatus: 'pending', // 再編集後の画像をクラウドへ再アップする
-    );
-    await LocalDatabase.updateMealPhoto(updated);
+    // 編集した列だけを、DBのいまの行に重ねる。編集している間に完了した
+    // AI解析の結果を、全列上書きで巻き戻さないため
+    final newPath = newLocalPath;
+    late String oldLocalPath;
+    String? oldThumbPath;
+    late String resolvedOriginal;
+    final updated = await LocalDatabase.patchMealPhoto(photo.id, (cur) {
+      oldLocalPath = cur.localPath;
+      oldThumbPath = cur.thumbnailUrl;
+      // 真のオリジナルは上書きしない（未設定の場合のみ今回の編集元を記録）
+      resolvedOriginal = cur.originalLocalPath ?? editSource;
+      return cur.copyWith(
+        localPath: newPath,
+        originalLocalPath: resolvedOriginal,
+        thumbnailUrl: newThumbPath,
+        editParamsJson: jsonEncode(params.toJson()),
+      );
+    });
+    if (updated == null) {
+      // 編集している間に記録が消された。作ったファイルは誰も指さない
+      await PhotoService.deleteFiles([newPath, ?newThumbPath]);
+      return;
+    }
 
     // 差し替えで不要になった旧焼き込みファイル・旧サムネイルを削除
     await _deleteStalePhotoFiles(
       oldLocalPath: oldLocalPath,
       oldThumbPath: oldThumbPath,
       originalPath: resolvedOriginal,
-      newLocalPath: newLocalPath,
+      newLocalPath: newPath,
       newThumbPath: newThumbPath,
     );
 
     if (!mounted) return;
-    ref.invalidate(mealPhotosProvider(widget.mealLogId));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('写真を更新しました'),
@@ -1210,21 +1190,19 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     if (originalPath == null || !File(originalPath).existsSync()) return;
     final newThumbPath = await PhotoService.generateThumbnail(originalPath);
 
-    // 書き戻し直前にDBの最新レコードを取得し、復元関連フィールドだけを重ねる。
-    // 復元セッション中に完了したAI解析結果を全列上書きで巻き戻さないため。
-    final current = await LocalDatabase.getMealPhoto(photo.id);
-    if (current == null) return; // レコードが削除済みなら何もしない
-
-    final oldLocalPath = current.localPath;
-    final oldThumbPath = current.thumbnailUrl;
-
-    final updated = current.copyWith(
-      localPath: originalPath,
-      thumbnailUrl: newThumbPath,
-      clearEditParams: true,
-      uploadStatus: 'pending', // 復元後の画像をクラウドへ再アップする
-    );
-    await LocalDatabase.updateMealPhoto(updated);
+    // 戻した列だけを、DBのいまの行に重ねる(解析の結果を巻き戻さない)
+    late String oldLocalPath;
+    String? oldThumbPath;
+    final updated = await LocalDatabase.patchMealPhoto(photo.id, (cur) {
+      oldLocalPath = cur.localPath;
+      oldThumbPath = cur.thumbnailUrl;
+      return cur.copyWith(
+        localPath: originalPath,
+        thumbnailUrl: newThumbPath,
+        clearEditParams: true,
+      );
+    });
+    if (updated == null) return; // 記録が消されていた
 
     // 差し替えで不要になった旧焼き込みファイル・旧サムネイルを削除。
     // newLocalPath にオリジナルを渡すことで、オリジナルは削除対象から必ず外れる
@@ -1237,7 +1215,6 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     );
 
     if (!mounted) return;
-    ref.invalidate(mealPhotosProvider(widget.mealLogId));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('オリジナル画像に復元しました')),
     );
@@ -1247,24 +1224,31 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     final edit = await showPhotoInfoEditSheet(context, photo);
     if (edit == null || !mounted) return;
 
-    // AIの推定値と同じなら修正として記録しない(値を変えずに保存しただけで
-    // 「ユーザー修正済」が付くのを防ぐ)。
-    // また copyWith は userCorrected* に null を渡すと既存値を維持するので、
-    // 一度クリアしてから重ねる。こうしないと入力欄を空にしても前の修正値が
-    // 残り、「AIの推定に戻す」ができない
-    final updated = photo.copyWith(clearUserCorrections: true).copyWith(
-          userCorrectedName:
-              edit.name == photo.aiMenuName ? null : edit.name,
-          userCorrectedPrice:
-              edit.price == photo.aiEstimatedPrice ? null : edit.price,
-          userCorrectedCalories: edit.calories == photo.aiEstimatedCalories
-              ? null
-              : edit.calories,
-        );
-    await LocalDatabase.updateMealPhoto(updated);
-    if (!mounted) return;
-    ref.invalidate(mealPhotosProvider(widget.mealLogId));
-    ref.read(mealLogsProvider.notifier).refresh();
+    // 欄ごとに、いまの行に対して決める:
+    // - 開いたときから変えていない欄は、いまの行のまま触らない(開いている
+    //   間に確かめの解析で名前が良くなっていたら、そちらを残す)
+    // - AIの推定値と同じなら修正として記録しない(値を変えずに保存しただけで
+    //   「ユーザー修正済」が付くのを防ぐ)
+    // - 空にした欄は修正を消す(AIの推定に戻す)
+    T? corrected<T>(T? input, T? shown, T? current, T? estimate) =>
+        input == shown ? current : (input == estimate ? null : input);
+
+    await LocalDatabase.patchMealPhoto(photo.id, (cur) {
+      // 名前を見たうえで保存したので、確かめは済んだ扱いにする(同じ名前の
+      // まま保存しても「絞りきれませんでした」が出続けないように)
+      final reviewed = cur.needsNameReview;
+      return cur.copyWith(
+        clearUserCorrections: true,
+        userCorrectedName: corrected(edit.name, photo.displayName,
+            cur.userCorrectedName, cur.aiMenuName),
+        userCorrectedPrice: corrected(edit.price, photo.displayPrice,
+            cur.userCorrectedPrice, cur.aiEstimatedPrice),
+        userCorrectedCalories: corrected(edit.calories, photo.displayCalories,
+            cur.userCorrectedCalories, cur.aiEstimatedCalories),
+        aiConfidence: reviewed ? 'high' : null,
+        clearCandidates: reviewed,
+      );
+    });
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
@@ -1290,8 +1274,11 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
     );
 
     if (confirmed == true && context.mounted) {
-      await ref.read(mealLogsProvider.notifier).deleteMealLog(widget.mealLogId);
-      if (context.mounted) Navigator.pop(context);
+      // 先に画面を閉じてから消す。消してから閉じると、この画面も書き込みの
+      // 知らせで読み直され、閉じる間際に「記録が見つかりません」が出る
+      final mealLogs = ref.read(mealLogsProvider.notifier);
+      Navigator.pop(context);
+      await mealLogs.deleteMealLog(widget.mealLogId);
     }
   }
 }

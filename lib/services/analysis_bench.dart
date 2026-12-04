@@ -58,35 +58,26 @@ class AnalysisBench {
     SamplingVariant sampling = SamplingVariant.current,
     void Function(int done, int total)? onProgress,
   }) async {
-    if (AiAnalysisService.isBusy) {
+    final svc = GemmaOnDeviceService.instance;
+    if (AiAnalysisService.isBusy || svc.isBusy) {
       throw StateError('AI解析の実行中です。終わってから試してください');
     }
-    final svc = GemmaOnDeviceService.instance;
     if (!await svc.isInstalled(GemmaModelKind.e2b)) {
       throw StateError('端末内AIモデルが未ダウンロードです');
     }
 
-    // 直前のバッチ解析が仕掛けたアイドル解放タイマーに、実行の途中で
-    // モデルを落とされないようにする
-    AiAnalysisService.beginModelHold();
-    final loadMs = await svc.load(GemmaModelKind.e2b);
-    final savedPlaces = await LocalDatabase.getSavedPlaces();
-    final cases = <BenchCase>[];
-
-    try {
+    // ベンチは単発なので、終わったらモデルを掴んだままにしない(~3GB)
+    return svc.withModel((loadMs) async {
+      final savedPlaces = await LocalDatabase.getSavedPlaces();
+      final cases = <BenchCase>[];
       for (var i = 0; i < photos.length; i++) {
         cases.add(
             await _runOne(photos[i], svc, savedPlaces, variant, sampling));
         onProgress?.call(i + 1, photos.length);
       }
-    } finally {
-      AiAnalysisService.endModelHold();
-      // ベンチは単発なのでモデルを掴んだままにしない(~3GB)
-      await svc.disposeModel();
-    }
-
-    return BenchReport(
-        loadMs: loadMs, cases: cases, variant: variant, sampling: sampling);
+      return BenchReport(
+          loadMs: loadMs, cases: cases, variant: variant, sampling: sampling);
+    });
   }
 
   static Future<BenchCase> _runOne(

@@ -19,11 +19,6 @@ import 'meal_stats.dart';
 import 'photo_cache_service.dart';
 
 class AiAnalysisService {
-  /// AI解析結果がDBへ書き込まれるたびにインクリメントされる通知。
-  /// 一覧のカード等がこれを購読して表示を自動更新する
-  /// (書き込みは processing 遷移も含むため「解析中」表示も即時に反映される)。
-  static final ValueNotifier<int> resultsVersion = ValueNotifier(0);
-
   /// バッチの排他制御。トリガーは複数ある(起動時/保存時/モデルDL完了時/
   /// 手動再解析)ため、並行実行すると同一チャットを同時に使って応答が壊れる。
   /// 実行中に再度呼ばれた場合は「終わったらもう一周」に畳み込む。
@@ -149,25 +144,14 @@ class AiAnalysisService {
     await AnalysisForegroundService.start(photos.length);
     AiLog.instance.add('フォアグラウンドサービスの起動を試行(失敗しても続行)');
     try {
-      try {
-        final ms = await svc.load(GemmaModelKind.e2b);
-        AiLog.instance.add('モデルをロードした (${ms}ms)');
-      } catch (e) {
-        // OOM・バックエンド未対応・ファイル欠損など。ここで黙って戻ると
-        // 「順番待ちのまま何も起きない」に見える
-        AiLog.instance.add('中断: モデルのロードに失敗 ${e.runtimeType} $e');
-        return; // pendingのまま(finallyでFGS停止)
-      }
-
-      // 撮影状況コンテキストの組み立てに使う(バッチ中は不変なので1回だけ読む)
-      final savedPlaces = await LocalDatabase.getSavedPlaces();
-
       // 直後に別バッチが来たとき(連続撮影等)に毎回20秒のロードを繰り返さない
-      // よう、解放は猶予つきで予約する
-      _disposeTimer?.cancel();
-      _disposeTimer = null;
+      // よう、使い終わってもしばらくは残し、アイドルが続いたら~3GBのRAMを空ける
+      await svc.withModel(keepLoadedFor: _modelIdleTimeout, (loadMs) async {
+        AiLog.instance.add('モデルをロードした (${loadMs}ms)');
 
-      try {
+        // 撮影状況コンテキストの組み立てに使う(バッチ中は不変なので1回だけ読む)
+        final savedPlaces = await LocalDatabase.getSavedPlaces();
+
         var done = 0;
         for (final photo in photos) {
           await _analyzePhotoOnDevice(photo, svc, savedPlaces);
@@ -175,16 +159,13 @@ class AiAnalysisService {
           AiLog.instance.add('解析 $done/${photos.length} 枚');
           await AnalysisForegroundService.updateProgress(done, photos.length);
         }
-      } finally {
-        // バッチ後すぐには解放せず、アイドルが続いたら~3GBのRAMを空ける
-        _disposeTimer?.cancel();
-        _disposeTimer = Timer(_modelIdleTimeout, () {
-          if (!_batchRunning && _modelHolds == 0) {
-            debugPrint('[AI] idle timeout -> dispose on-device model');
-            GemmaOnDeviceService.instance.disposeModel();
-          }
-        });
-      }
+      });
+    } catch (e) {
+      // ほとんどはロードの失敗(OOM・バックエンド未対応・ファイル欠損など。
+      // 写真ごとの失敗は写真ごとに記録してあるので、ここへは来ない)。
+      // ここで黙って戻ると「順番待ちのまま何も起きない」に見える。
+      // 解析できなかった写真は待ちのまま残る
+      AiLog.instance.add('中断: モデルのロードか解析の途中で失敗 ${e.runtimeType} $e');
     } finally {
       // バッチ終了(正常/失敗/例外いずれも)でFGSを停止し通知を消す
       await AnalysisForegroundService.stop();
@@ -193,17 +174,20 @@ class AiAnalysisService {
 
   /// モデルをアイドル解放するまでの猶予
   static const _modelIdleTimeout = Duration(minutes: 3);
-  static Timer? _disposeTimer;
 
   static const _onDeviceModelLabel = 'Gemma 4 E2B（端末内）';
 
 
   static Future<void> _analyzePhotoOnDevice(
-    MealPhoto photo,
+    MealPhoto queued,
     GemmaOnDeviceService svc,
     List<SavedPlace> savedPlaces,
   ) async {
-    await _writeAiResult(photo.id, aiStatus: 'processing');
+    // バッチの一覧は始めに読んだもの。順番が来るまでに消されたり、スキップに
+    // されたり、キーワード付きで再解析を頼み直されたりしているので、
+    // 解析に使うのは取り直した行にする
+    final photo = await _claim(queued.id);
+    if (photo == null) return;
     try {
       // ローカル実体が無い写真(クラウド後削除・復元レコード等)は
       // クラウドのオリジナルをDLして解析する(表示系と同じフォールバック)
@@ -230,10 +214,12 @@ class AiAnalysisService {
         // failed(毎バッチで再試行される)ではなく終端状態にして蒸し返さない
         debugPrint('[AI] photo file unavailable (no original, no thumbnail) '
             'for ${photo.id}');
-        await _writeAiResult(
+        await _finish(
           photo.id,
-          aiStatus: 'unavailable',
-          aiError: '写真の実体が見つからないため解析できません',
+          (cur) => cur.copyWith(
+            aiStatus: 'unavailable',
+            aiError: '写真の実体が見つからないため解析できません',
+          ),
         );
         return;
       }
@@ -249,14 +235,15 @@ class AiAnalysisService {
           (res.parsed == null && _looksLikeSafetyRefusal(res.rawText))) {
         final mood = SensitiveMood.random();
         final title = await _generateSensitiveTitle(svc, mood);
-        await _writeAiResult(
+        await _finish(
           photo.id,
-          aiStatus: 'completed',
-          aiMenuName: title,
-          aiEstimatedPrice: 0,
-          aiEstimatedCalories: 0,
-          aiCuisineGenre: '写真',
-          aiModel: _onDeviceModelLabel,
+          (cur) => withResult(
+            cur,
+            menuName: title,
+            price: 0,
+            calories: 0,
+            genre: '写真',
+          ),
         );
         debugPrint(
             '[AI] on-device sensitive image -> ${mood.label}: $title');
@@ -266,11 +253,10 @@ class AiAnalysisService {
       if (res.parsed == null) {
         debugPrint('[AI] on-device parse failed for ${photo.id}');
         final head = res.rawText.trim();
-        await _writeAiResult(
+        await _fail(
           photo.id,
-          aiStatus: 'failed',
-          aiError: 'AIの応答を解釈できませんでした'
-              '${head.isEmpty ? '（応答が空）' : '（応答: ${head.length > 60 ? '${head.substring(0, 60)}…' : head}）'}',
+          'AIの応答を解釈できませんでした'
+          '${head.isEmpty ? '（応答が空）' : '（応答: ${head.length > 60 ? '${head.substring(0, 60)}…' : head}）'}',
         );
         return;
       }
@@ -280,26 +266,26 @@ class AiAnalysisService {
       final rawName = res.menuName?.trim();
       if (rawName == null || rawName.isEmpty) {
         debugPrint('[AI] on-device result has no menu_name for ${photo.id}');
-        await _writeAiResult(
-          photo.id,
-          aiStatus: 'failed',
-          aiError: '料理名を判定できませんでした',
-        );
+        await _fail(photo.id, '料理名を判定できませんでした');
         return;
       }
       // 1回目の結果はここで確定させて一覧へ出す。確からしさの判定を待たせると
       // 「撮ってすぐ名前が出る」体験が損なわれる
       final firstName = sanitizeMenuName(rawName);
-      await _writeAiResult(
+      final written = await _finish(
         photo.id,
-        aiStatus: 'completed',
-        aiMenuName: firstName,
-        aiEstimatedPrice: res.price,
-        aiEstimatedCalories: res.calories,
-        aiCuisineGenre: res.genre,
-        aiModel: _onDeviceModelLabel,
+        (cur) => withResult(
+          cur,
+          menuName: firstName,
+          price: res.price,
+          calories: res.calories,
+          genre: res.genre,
+        ),
       );
       debugPrint('[AI] on-device completed: $firstName (${res.inferenceMs}ms)');
+      // 結果を書かなかった(解析中に再解析を頼まれた等)なら、確かめても
+      // 書く先が無い
+      if (written == null) return;
 
       // 確かめのもう1回。答えが揃えば自信あり、割れたら候補として出す。
       // 温度0.9で言い回しが毎回変わるので、この揺れがそのまま確からしさの
@@ -308,11 +294,9 @@ class AiAnalysisService {
     } catch (e) {
       AiLog.instance.add('解析に失敗 (${photo.id}): ${e.runtimeType} $e');
       final msg = e.toString();
-      await _writeAiResult(
+      await _fail(
         photo.id,
-        aiStatus: 'failed',
-        aiError:
-            '解析中にエラーが発生しました: ${msg.length > 120 ? '${msg.substring(0, 120)}…' : msg}',
+        '解析中にエラーが発生しました: ${msg.length > 120 ? '${msg.substring(0, 120)}…' : msg}',
       );
     }
   }
@@ -349,16 +333,11 @@ class AiAnalysisService {
         [firstName, sanitizeMenuName(second)],
         keepFirstAsPrimary: true,
       );
-      final split = verdict.candidates.length > 1;
 
-      await _writeAiResult(
+      await LocalDatabase.patchMealPhoto(
         photo.id,
-        aiStatus: 'completed',
-        // 割れたら1回目より良い名前が立つことがある(1回目が曖昧なとき)
-        aiMenuName: verdict.primary,
-        aiConfidence: verdict.confidence.name,
-        aiCandidates: split ? jsonEncode(verdict.candidates) : null,
-        clearCandidates: !split,
+        (cur) =>
+            applySecondOpinion(cur, firstName: firstName, verdict: verdict),
       );
       debugPrint('[AI] 確認: ${verdict.confidence.name} '
           '候補${verdict.candidates.length} (${res.inferenceMs}ms)');
@@ -367,41 +346,92 @@ class AiAnalysisService {
     }
   }
 
-  /// AI解析結果をDBへ書き戻す。解析中に写真の編集(localPath/サムネ/編集
-  /// パラメータ等)が入っている可能性があるため、書き込み直前に最新レコードを
-  /// 取得してAI関連フィールドだけを重ねる。渡さなかったフィールド(null)は
-  /// copyWithが既存値を維持するので、状態遷移だけの更新でも他の列を壊さない。
-  /// レコードが取得できなければ(削除済み等)何もしない。
-  static Future<void> _writeAiResult(
-    String photoId, {
-    required String aiStatus,
-    String? aiError,
-    String? aiMenuName,
-    int? aiEstimatedPrice,
-    int? aiEstimatedCalories,
-    String? aiCuisineGenre,
-    String? aiModel,
-    String? aiConfidence,
-    String? aiCandidates,
-    bool clearCandidates = false,
-  }) async {
-    final current = await LocalDatabase.getMealPhoto(photoId);
-    if (current == null) return;
-    await LocalDatabase.updateMealPhoto(current.copyWith(
-      aiStatus: aiStatus,
-      // 解析できなかった状態では理由を保存し、それ以外の遷移では古い理由を消す
-      aiError: aiError,
-      clearAiError: aiStatus != 'failed' && aiStatus != 'unavailable',
-      aiMenuName: aiMenuName,
-      aiEstimatedPrice: aiEstimatedPrice,
-      aiEstimatedCalories: aiEstimatedCalories,
-      aiCuisineGenre: aiCuisineGenre,
-      aiModel: aiModel,
-      aiConfidence: aiConfidence,
-      aiCandidates: aiCandidates,
-      clearCandidates: clearCandidates,
-    ));
-    resultsVersion.value++;
+  // ─── 書き込み ───
+  //
+  // どれも LocalDatabase.patchMealPhoto に渡す。いまの行を見て書くかを決める
+  // ので、解析している間に入った依頼(再解析・スキップ・削除)を消さない。
+
+  static Future<MealPhoto?> _claim(String photoId) =>
+      LocalDatabase.patchMealPhoto(photoId, claimForAnalysis);
+
+  static Future<MealPhoto?> _finish(
+    String photoId,
+    MealPhoto Function(MealPhoto current) apply,
+  ) =>
+      LocalDatabase.patchMealPhoto(
+          photoId, (cur) => finishIfUnchanged(cur, apply));
+
+  static Future<void> _fail(String photoId, String reason) => _finish(
+        photoId,
+        (cur) => cur.copyWith(aiStatus: 'failed', aiError: reason),
+      );
+
+  /// 解析を始める。まだ解析を待っている写真なら processing にした行を返す。
+  /// スキップにされた・もう済んでいるなら null(始めない)
+  @visibleForTesting
+  static MealPhoto? claimForAnalysis(MealPhoto current) {
+    const waiting = {'pending', 'failed', 'processing'};
+    if (current.skipAi || !waiting.contains(current.aiStatus)) return null;
+    return current.copyWith(aiStatus: 'processing', clearAiError: true);
+  }
+
+  /// 解析の結果を書く行。**解析の間に依頼が変わっていなければ**(processing
+  /// のままなら)だけ [apply] し、変わっていたら null(書かない)。
+  ///
+  /// 解析中に「再解析」が押されると解析待ちに戻る。そこへこの結果を書くと、
+  /// 古い依頼(前のキーワード)の結果で新しい依頼を消してしまう。書かずに
+  /// おけば、次の周回で新しい依頼のほうを解析する
+  @visibleForTesting
+  static MealPhoto? finishIfUnchanged(
+    MealPhoto current,
+    MealPhoto Function(MealPhoto current) apply,
+  ) =>
+      current.aiStatus == 'processing' ? apply(current) : null;
+
+  /// 解析できた結果で置き換える。前の結果の値(推定値・確からしさ・候補)は
+  /// 引き継がない。今回の結果に無い値は空にする
+  @visibleForTesting
+  static MealPhoto withResult(
+    MealPhoto current, {
+    required String menuName,
+    required int? price,
+    required int? calories,
+    required String? genre,
+  }) =>
+      current.copyWith(
+        clearAiResult: true,
+        clearAiError: true,
+        aiStatus: 'completed',
+        aiMenuName: menuName,
+        aiEstimatedPrice: price,
+        aiEstimatedCalories: calories,
+        aiCuisineGenre: genre,
+        aiModel: _onDeviceModelLabel,
+      );
+
+  /// 確かめの結果(確からしさと候補)を重ねた行。1回目の結果のままでなければ
+  /// null(書かない)。
+  ///
+  /// 確かめている間に再解析が頼まれていたら(解析待ちに戻っている)、または
+  /// 名前が入れ替わっていたら、この確かめはもう古い。上書きすると、頼んだ
+  /// 再解析が消える
+  @visibleForTesting
+  static MealPhoto? applySecondOpinion(
+    MealPhoto current, {
+    required String firstName,
+    required AnalysisVerdict verdict,
+  }) {
+    if (current.aiStatus != 'completed' || current.aiMenuName != firstName) {
+      return null;
+    }
+    final split = verdict.candidates.length > 1;
+    return current.copyWith(
+      // 割れたら1回目より良い名前が立つことがある(1回目が曖昧なとき)
+      aiMenuName: verdict.primary,
+      aiConfidence: verdict.confidence.name,
+      aiCandidates: split ? jsonEncode(verdict.candidates) : null,
+      clearCandidates: !split,
+    );
   }
 
   /// 再解析キーワードの文字数上限。
@@ -413,25 +443,8 @@ class AiAnalysisService {
   /// 経路があるのでここでも切り詰める。
   static const int maxHintLength = 100;
 
-  /// バッチ解析中か。解析ベンチが同じモデルを取り合わないための確認用。
+  /// バッチ解析中か(モデルの順番を待っている間も含む)
   static bool get isBusy => _batchRunning;
-
-  /// モデルを掴み続けたい処理の数。
-  /// バッチ解析はアイドル3分でモデルを解放するタイマーを仕掛けるが、
-  /// その後に解析ベンチや口調プレビューを始めると、実行の途中で解放されて
-  /// 「モデルが未ロードです」で落ちる。走っている間はカウントを上げて防ぐ。
-  static int _modelHolds = 0;
-
-  /// [endModelHold] と必ず対で呼ぶこと(finallyで解放する)。
-  static void beginModelHold() {
-    _modelHolds++;
-    _disposeTimer?.cancel();
-    _disposeTimer = null;
-  }
-
-  static void endModelHold() {
-    if (_modelHolds > 0) _modelHolds--;
-  }
 
   /// オンデバイス解析用の撮影状況コンテキストを組み立てる。
   /// 生のGPS座標は端末内モデルには解釈できない(かつ誤ったコンテキストは

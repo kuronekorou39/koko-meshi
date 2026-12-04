@@ -27,6 +27,9 @@ MealPhoto photo(String status, {bool skipAi = false}) => MealPhoto(
       createdAt: DateTime(2026, 7, 27, 12),
     );
 
+/// 解析が始まる設定(オフの場合だけ個別に渡す)
+const on = AiAnalysisMode.onDevice;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -42,24 +45,25 @@ void main() {
       final state = resolveMealAiState(
         [photo('completed'), photo('processing')],
         modelInstalled: true,
+        aiMode: on,
       );
       expect(state, MealAiState.analyzing);
     });
 
     test('pending だけなら queued（回さない）', () {
-      final state = resolveMealAiState([photo('pending')], modelInstalled: true);
+      final state = resolveMealAiState([photo('pending')], modelInstalled: true, aiMode: on);
       expect(state, MealAiState.queued);
     });
 
     test('モデルの確認が済んでいなくても待ち側に倒す', () {
       final state =
-          resolveMealAiState([photo('pending')], modelInstalled: null);
+          resolveMealAiState([photo('pending')], modelInstalled: null, aiMode: on);
       expect(state, MealAiState.queued);
     });
 
     test('全部 completed なら none', () {
       final state =
-          resolveMealAiState([photo('completed')], modelInstalled: true);
+          resolveMealAiState([photo('completed')], modelInstalled: true, aiMode: on);
       expect(state, MealAiState.none);
     });
 
@@ -67,13 +71,14 @@ void main() {
       final state = resolveMealAiState(
         [photo('pending', skipAi: true), photo('skipped')],
         modelInstalled: true,
+        aiMode: on,
       );
       expect(state, MealAiState.none);
     });
 
     test('失敗した写真は failed として出す', () {
       final state =
-          resolveMealAiState([photo('failed')], modelInstalled: true);
+          resolveMealAiState([photo('failed')], modelInstalled: true, aiMode: on);
       expect(state, MealAiState.failed);
     });
 
@@ -81,6 +86,7 @@ void main() {
       final state = resolveMealAiState(
         [photo('failed'), photo('processing')],
         modelInstalled: true,
+        aiMode: on,
       );
       expect(state, MealAiState.analyzing);
     });
@@ -89,21 +95,21 @@ void main() {
   group('resolveMealAiState (解析が始まらない条件)', () {
     test('モデル未DLなら pending は modelMissing', () {
       final state =
-          resolveMealAiState([photo('pending')], modelInstalled: false);
+          resolveMealAiState([photo('pending')], modelInstalled: false, aiMode: on);
       expect(state, MealAiState.modelMissing);
     });
 
     test('モデル未DLなら processing でも回さない（中断のまま残った写真）', () {
       final state =
-          resolveMealAiState([photo('processing')], modelInstalled: false);
+          resolveMealAiState([photo('processing')], modelInstalled: false, aiMode: on);
       expect(state, MealAiState.modelMissing);
     });
 
-    test('AI解析オフなら aiOff', () async {
-      await AppSettings.setAiMode(AiAnalysisMode.off);
+    test('AI解析オフなら aiOff', () {
       final state = resolveMealAiState(
         [photo('pending'), photo('processing')],
         modelInstalled: true,
+        aiMode: AiAnalysisMode.off,
       );
       expect(state, MealAiState.aiOff);
     });
@@ -111,7 +117,7 @@ void main() {
     test('端末内AI非対応なら、モデル未DLより先に deviceUnsupported', () async {
       await setDeviceAiSupported(false);
       expect(
-        resolveMealAiState([photo('pending')], modelInstalled: false),
+        resolveMealAiState([photo('pending')], modelInstalled: false, aiMode: on),
         MealAiState.deviceUnsupported,
       );
     });
@@ -119,7 +125,7 @@ void main() {
     test('端末内AI非対応なら processing でも回さない', () async {
       await setDeviceAiSupported(false);
       expect(
-        resolveMealAiState([photo('processing')], modelInstalled: true),
+        resolveMealAiState([photo('processing')], modelInstalled: true, aiMode: on),
         MealAiState.deviceUnsupported,
       );
     });
@@ -127,7 +133,7 @@ void main() {
     test('端末内AI非対応でも、解析済みなら何も出さない', () async {
       await setDeviceAiSupported(false);
       expect(
-        resolveMealAiState([photo('completed')], modelInstalled: false),
+        resolveMealAiState([photo('completed')], modelInstalled: false, aiMode: on),
         MealAiState.none,
       );
     });

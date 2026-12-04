@@ -823,7 +823,6 @@ class _MapTabState extends ConsumerState<MapTab> {
                 await LocalDatabase.deleteSavedPlace(slot.place!.id);
               }
               await LocalDatabase.insertSavedPlace(result);
-              _loadMealMarkers();
 
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -878,6 +877,10 @@ class _MapTabState extends ConsumerState<MapTab> {
   Widget build(BuildContext context) {
     // 記録か写真が変わったらピンを作り直す(写真の側は記録の変更も拾う)
     ref.listen(mealPhotosByLogProvider, (_, next) {
+      if (next.hasValue && !next.isLoading) _loadMealMarkers();
+    });
+    // マイプレイスが変わったときも(設定画面で消した・名前を変えた等)
+    ref.listen(savedPlacesProvider, (_, next) {
       if (next.hasValue && !next.isLoading) _loadMealMarkers();
     });
     // マップを開いたままで場所を指定された場合(タブが既にマップのとき)

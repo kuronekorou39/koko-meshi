@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'ai_log.dart';
 import 'download_updates.dart';
 import 'model_downloader.dart';
+import 'serial_lease.dart';
 
 /// PoC で切り替え可能なオンデバイスGemmaモデル。
 enum GemmaModelKind {
@@ -207,6 +208,35 @@ image_typeは次の3つから1つ選んでください:
 
   GemmaModelKind? get loadedKind => _loadedKind;
 
+  // ─── 貸し出し ───
+
+  late final _lease = SerialLease(onIdle: _disposeModel);
+
+  /// モデルを読み込んだ状態で [run] を実行する。他が使っていれば、
+  /// 終わるまで待つ。
+  ///
+  /// モデルとチャットは1組しか持てない。解析のバッチ・振り返りの生成・
+  /// 解析ベンチが同時に使うと、互いのチャットを閉じたり、使っている最中に
+  /// 解放したりする(バッチの残りの写真が「未ロード」で失敗していた)。
+  /// モデルを使う処理は必ずここを通す。
+  ///
+  /// [run] にはロードにかかったミリ秒(読み込み済みなら0)が渡る。
+  /// 使い終わって [keepLoadedFor] のあいだ誰も使わなければ解放する
+  /// (続けて使うときに20秒のロードを繰り返さないための猶予)。
+  /// ロードに失敗したら例外を投げる(読み込みかけの分は解放してある)。
+  Future<T> withModel<T>(
+    Future<T> Function(int loadMs) run, {
+    GemmaModelKind kind = GemmaModelKind.e2b,
+    Duration keepLoadedFor = Duration.zero,
+  }) =>
+      _lease.run(
+        () async => run(await _load(kind)),
+        releaseAfter: keepLoadedFor,
+      );
+
+  /// モデルを使っている、または順番を待っている処理があるか
+  bool get isBusy => _lease.isBusy;
+
   /// engine登録(1回だけ)
   Future<void> _ensureInit() async {
     if (_initialized) return;
@@ -256,11 +286,26 @@ image_typeは次の3つから1つ選んでください:
   }
 
   /// 指定モデルをロードしてチャットを準備。ロード所要msを返す。
-  /// 別モデルがロード済みなら破棄してから切り替える。
-  Future<int> load(GemmaModelKind kind) async {
+  /// 別モデルがロード済みなら破棄してから切り替える。[withModel] から呼ぶ。
+  Future<int> _load(GemmaModelKind kind) async {
     await _ensureInit();
     if (_loadedKind == kind && _chat != null) return 0;
     await _disposeModel();
+    try {
+      return await _loadFresh(kind);
+    } catch (_) {
+      // 途中で失敗すると、読み込んだ分(2GB超)を掴んだまま残る
+      // (iOS の「Failed to create conversation」はモデルを読んだあと)
+      try {
+        await _disposeModel();
+      } catch (e) {
+        debugPrint('[Gemma] dispose after failed load: $e');
+      }
+      rethrow;
+    }
+  }
+
+  Future<int> _loadFresh(GemmaModelKind kind) async {
     // アクティブモデルをこのkindに設定(インストール済みならDLはスキップされる)
     await _ensureInstalledAndActive(kind, null);
     // vendorパッチ経由で画像の実効解像度を設定(メッセージ送信時に反映される)
@@ -370,15 +415,20 @@ image_typeは次の3つから1つ選んでください:
     return resp is TextResponse ? resp.token : resp.toString();
   }
 
+  /// モデルを解放する。閉じるのに失敗しても、持っていたものは手放した
+  /// 扱いにする(次のロードで作り直す)
   Future<void> _disposeModel() async {
-    await _chat?.close();
-    await _model?.close();
+    final chat = _chat;
+    final model = _model;
     _chat = null;
     _model = null;
     _loadedKind = null;
+    try {
+      await chat?.close();
+    } finally {
+      await model?.close();
+    }
   }
-
-  Future<void> disposeModel() => _disposeModel();
 
   /// バンドルしたテスト画像3枚でこの端末での動作を自己診断する。
   /// ギャラリー選択が不要なので、確実に「この端末で動くか・速度」を測れる。
@@ -596,12 +646,35 @@ class GemmaAnalysisResult {
     required this.inferenceMs,
   });
 
-  String? get menuName => parsed?['menu_name'] as String?;
-  int? get price => (parsed?['estimated_price'] as num?)?.toInt();
-  int? get calories => (parsed?['estimated_calories'] as num?)?.toInt();
-  String? get genre => parsed?['cuisine_genre'] as String?;
+  // 値の型はモデル任せで、指示どおりに来るとは限らない(価格が "約800円"
+  // の文字列で来る、など)。型が違うだけで写真ごと失敗にすると、同じ写真を
+  // 毎回やり直すことになるので、読める形なら読む
+
+  String? get menuName => _text(parsed?['menu_name']);
+  int? get price => _number(parsed?['estimated_price']);
+  int? get calories => _number(parsed?['estimated_calories']);
+  String? get genre => _text(parsed?['cuisine_genre']);
 
   /// 画像の種別判定: "food" / "sensitive" / "not_food"。
   /// 旧プロンプトの結果やモデルがフィールドを省いた場合はnull。
-  String? get imageType => parsed?['image_type'] as String?;
+  String? get imageType => _text(parsed?['image_type']);
+
+  static String? _text(Object? value) => switch (value) {
+        String s => s,
+        num n => n.toString(),
+        _ => null,
+      };
+
+  /// 数値。文字列で来たら最初の数字を拾う("約800円" → 800、"1,200kcal" →
+  /// 1200、全角数字も)。数字が無ければ null
+  static int? _number(Object? value) {
+    if (value is num) return value.round();
+    if (value is! String) return null;
+    final ascii = value.replaceAllMapped(
+      RegExp('[０-９]'),
+      (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xFF10 + 0x30),
+    );
+    final digits = RegExp(r'\d[\d,]*').firstMatch(ascii)?[0];
+    return digits == null ? null : int.tryParse(digits.replaceAll(',', ''));
+  }
 }

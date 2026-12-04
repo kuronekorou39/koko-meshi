@@ -237,8 +237,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
-    ref.read(mealLogsProvider.notifier).refresh();
-
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('写真を保存しました'), duration: Duration(seconds: 1)),
@@ -360,9 +358,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     if (added == 0) return;
 
-    ref.read(mealLogsProvider.notifier).refresh();
-    ref.invalidate(mealPhotosProvider(mealLogId));
-
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('$added枚の写真を追加しました')),
@@ -380,13 +375,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// バックグラウンドAI解析。
+  /// バックグラウンドAI解析。結果は書き込みの知らせで一覧に届く。
   /// 起動時(initState)にも呼ばれるため例外は握って落とさない
   /// (テスト環境のDB未初期化や、起動直後のI/O失敗でクラッシュさせない)
   Future<void> _runBackgroundAi() async {
     try {
       await AiAnalysisService.processPendingPhotos();
-      if (mounted) ref.read(mealLogsProvider.notifier).refresh();
     } catch (e) {
       debugPrint('[Home] background AI failed: $e');
     }

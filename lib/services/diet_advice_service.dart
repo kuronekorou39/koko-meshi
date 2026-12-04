@@ -183,25 +183,21 @@ $stats
     return advice;
   }
 
-  /// モデルのロードと解放をまとめる。バッチ解析のアイドル解放タイマーに
-  /// 途中で落とされないよう掴んでおく。
+  /// モデルを借りて [run] を実行する。使い終わったらすぐ解放する
+  /// (振り返りは単発で、~3GBを掴んだままにしない)。
+  ///
+  /// 解析が動いている間は待たずに断る。解析は写真の枚数しだいで何分も
+  /// かかり、その間「生成中」のまま待たせるより、あとで試してもらうほうがよい
   static Future<String> _withModel(
       Future<String> Function(GemmaOnDeviceService svc) run) async {
-    if (AiAnalysisService.isBusy) {
+    final svc = GemmaOnDeviceService.instance;
+    if (AiAnalysisService.isBusy || svc.isBusy) {
       throw StateError('AI解析の実行中です。終わってから試してください');
     }
-    final svc = GemmaOnDeviceService.instance;
     if (!await svc.isInstalled(GemmaModelKind.e2b)) {
       throw StateError('端末内AIモデルが未ダウンロードです');
     }
-    AiAnalysisService.beginModelHold();
-    try {
-      await svc.load(GemmaModelKind.e2b);
-      return await run(svc);
-    } finally {
-      AiAnalysisService.endModelHold();
-      await svc.disposeModel();
-    }
+    return svc.withModel((_) => run(svc));
   }
 
   /// 出力の前後にありがちな囲みを落とす。
