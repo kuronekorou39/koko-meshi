@@ -1,12 +1,8 @@
-import 'dart:math' as math;
-
 import '../../../models/meal_log.dart';
 import '../../../models/meal_photo.dart';
 import '../../../models/saved_place.dart';
+import '../../../services/place_matching.dart';
 import 'map_filter.dart';
-
-/// マイプレイスからこの距離(メートル)までの記録は、その場所のピンにまとめる
-const myPlaceRadiusMeters = 100.0;
 
 /// 記録とその写真
 class MealLogWithPhotos {
@@ -38,8 +34,8 @@ class MapMealGroups {
 ///
 /// - [filter] に合わない記録は出さない
 /// - 記録のタグ(locationTag)が今あるマイプレイスを指していれば、そこへ
-/// - そうでなければ位置(記録の位置、無ければ写真の位置)から
-///   [myPlaceRadiusMeters] 以内のマイプレイスへ([places] の並びで最初の場所)
+/// - そうでなければ位置(記録の位置、無ければ写真の位置)の近くのマイプレイス
+///   へ([savedPlaceNear]。記録にタグを付けるときと同じ判定)
 /// - どこにも当たらなければ、その位置に1件で立てる
 /// - 位置の無い記録は出さない
 MapMealGroups groupMealsForMap({
@@ -70,18 +66,9 @@ MapMealGroups groupMealsForMap({
     if (position == null) continue;
     final (latitude, longitude) = position;
 
-    final near = places.where(
-      (place) =>
-          _distanceMeters(
-            latitude,
-            longitude,
-            place.latitude,
-            place.longitude,
-          ) <=
-          myPlaceRadiusMeters,
-    );
-    if (near.isNotEmpty) {
-      byPlace.putIfAbsent(near.first.tag, () => []).add(meal);
+    final near = savedPlaceNear(places, latitude, longitude);
+    if (near != null) {
+      byPlace.putIfAbsent(near.tag, () => []).add(meal);
     } else {
       lone.add((meal: meal, latitude: latitude, longitude: longitude));
     }
@@ -101,17 +88,4 @@ MapMealGroups groupMealsForMap({
     if (photoLat != null && photoLng != null) return (photoLat, photoLng);
   }
   return null;
-}
-
-/// 2点間の距離(メートル。ハーバサイン)
-double _distanceMeters(double lat1, double lng1, double lat2, double lng2) {
-  const p = 0.017453292519943295; // pi / 180
-  final a =
-      0.5 -
-      math.cos((lat2 - lat1) * p) / 2 +
-      math.cos(lat1 * p) *
-          math.cos(lat2 * p) *
-          (1 - math.cos((lng2 - lng1) * p)) /
-          2;
-  return 12742000 * math.asin(math.sqrt(a)); // 2 * R * asin (meters)
 }

@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../../database/local_database.dart';
 import '../../models/saved_place.dart';
 import '../../services/location_service.dart';
+import '../../services/place_matching.dart';
 import '../../widgets/side_gutter.dart';
 
 /// カメラ画面の撮影結果
@@ -273,23 +274,18 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   void _autoMatchPlace() {
-    if (_position == null || _savedPlaces.isEmpty) return;
-    for (final place in _savedPlaces) {
-      final distance = Geolocator.distanceBetween(
-        _position!.latitude,
-        _position!.longitude,
-        place.latitude,
-        place.longitude,
-      );
-      if (distance <= 100) {
-        final tag = place.iconType == 'home' ? 'home' : place.id;
-        setState(() {
-          _autoMatchedTag = tag;
-          _selectedLocationTag = tag;
-        });
-        return;
-      }
-    }
+    final position = _position;
+    if (position == null) return;
+    final tag = savedPlaceNear(
+      _savedPlaces,
+      position.latitude,
+      position.longitude,
+    )?.tag;
+    if (tag == null) return;
+    setState(() {
+      _autoMatchedTag = tag;
+      _selectedLocationTag = tag;
+    });
   }
 
   // ── 撮影 ──
@@ -670,7 +666,7 @@ class _CameraScreenState extends State<CameraScreen>
                   );
                 }
                 final place = _savedPlaces[index - 1];
-                final tag = place.iconType == 'home' ? 'home' : place.id;
+                final tag = place.tag;
                 final isSelected = _selectedLocationTag == tag;
                 final isAutoMatched = _autoMatchedTag == tag;
                 return _placeChip(

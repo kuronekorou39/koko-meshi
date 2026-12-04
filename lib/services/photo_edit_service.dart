@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../database/local_database.dart';
 import '../models/meal_photo.dart';
@@ -17,6 +18,8 @@ import 'photo_service.dart';
 /// (原本は残すので、何度編集しても劣化しない)。
 class PhotoEditService {
   PhotoEditService._();
+
+  static const _uuid = Uuid();
 
   /// 編集の元にするファイル(常に真のオリジナルを優先)。どちらも無ければ null
   static String? editSourceOf(MealPhoto photo) {
@@ -58,9 +61,10 @@ class PhotoEditService {
     PhotoEditParams params,
   ) async {
     final tmpDir = await getTemporaryDirectory();
+    // 取り込みでは続けて何枚も焼くので、時刻だけでなく一意なidも混ぜる
     final outputPath = p.join(
       tmpDir.path,
-      'edit_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      'edit_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4()}.jpg',
     );
     final baked = await compute(
       bakePhotoEdit,

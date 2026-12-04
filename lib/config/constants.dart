@@ -16,6 +16,10 @@ class AppConstants {
   /// グルーピング: 同一食事と判定する時間差（時間）
   static const groupingTimeWindowHours = 2;
 
+  /// マイプレイス: その場所でのこととみなす半径（メートル）。
+  /// 記録に場所のタグを付けるときと、地図でその場所のピンにまとめるときに使う
+  static const myPlaceRadiusMeters = 100.0;
+
   /// AI解析用の画像リサイズ最大幅
   static const aiImageMaxWidth = 1080;
 
