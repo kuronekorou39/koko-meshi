@@ -248,22 +248,37 @@ class BackupService {
 
       // 3. 写真とサムネを「無いものだけ」置く。既にあるファイルは触らない
       //    (同名でも中身は同じ写真なので、上書きする意味が無い)
-      final copiedFiles = _copyMissingFiles(
-            Directory(p.join(staging.path, 'photos')),
-            Directory(p.join(docsDir.path, 'photos')),
-          ) +
-          _copyMissingFiles(
-            Directory(p.join(staging.path, 'thumbnails')),
-            Directory(p.join(docsDir.path, 'thumbnails')),
-          );
+      final copied = <String>[];
+      final int added;
+      try {
+        _copyMissingFiles(
+          Directory(p.join(staging.path, 'photos')),
+          Directory(p.join(docsDir.path, 'photos')),
+          copied,
+        );
+        _copyMissingFiles(
+          Directory(p.join(staging.path, 'thumbnails')),
+          Directory(p.join(docsDir.path, 'thumbnails')),
+          copied,
+        );
 
-      // 4. バックアップのDBを読み取り専用で開き、無い行だけを足す
-      final added = await _mergeRows(
-        backupDbPath: dbSrc.path,
-        formerDocs: manifest.baseDocsPath,
-      );
+        // 4. バックアップのDBを読み取り専用で開き、無い行だけを足す
+        added = await _mergeRows(
+          backupDbPath: dbSrc.path,
+          formerDocs: manifest.baseDocsPath,
+        );
+      } catch (_) {
+        // 行は1つのトランザクションで足すので、失敗したら1行も入って
+        // いない。置いた写真もどの記録も指さないので片づける
+        for (final path in copied) {
+          try {
+            File(path).deleteSync();
+          } catch (_) {}
+        }
+        rethrow;
+      }
 
-      return RestoreResult(addedRecords: added, copiedFiles: copiedFiles);
+      return RestoreResult(addedRecords: added, copiedFiles: copied.length);
     } finally {
       try {
         if (staging.existsSync()) staging.deleteSync(recursive: true);
@@ -281,10 +296,15 @@ class BackupService {
     // マイグレーションが走り、バックアップ側のファイルを書き換えてしまう
     final backupDb = await openReadOnlyDatabase(backupDbPath);
     try {
-      return await mergeInto(
-        target: await LocalDatabase.database,
-        source: backupDb,
-        formerDocs: formerDocs,
+      // 1つのトランザクションで足す。途中で失敗したときに、記録だけ・
+      // 写真の一部だけが入った半端な状態を残さない
+      final db = await LocalDatabase.database;
+      return await db.transaction(
+        (txn) => mergeInto(
+          target: txn,
+          source: backupDb,
+          formerDocs: formerDocs,
+        ),
       );
     } finally {
       await backupDb.close();
@@ -352,11 +372,15 @@ class BackupService {
     return {for (final row in rows) row['name'] as String};
   }
 
-  /// src配下のファイルを、dstに無いものだけコピーする。コピーした件数を返す。
-  static int _copyMissingFiles(Directory src, Directory dst) {
-    if (!src.existsSync()) return 0;
+  /// src配下のファイルを、dstに無いものだけコピーする。コピーした先の
+  /// パスを [copied] に足す(失敗したときに片づけるため)。
+  static void _copyMissingFiles(
+    Directory src,
+    Directory dst,
+    List<String> copied,
+  ) {
+    if (!src.existsSync()) return;
     if (!dst.existsSync()) dst.createSync(recursive: true);
-    var copied = 0;
     for (final entity in src.listSync(recursive: true)) {
       if (entity is! File) continue;
       final rel = p.relative(entity.path, from: src.path);
@@ -364,9 +388,8 @@ class BackupService {
       if (target.existsSync()) continue;
       target.parent.createSync(recursive: true);
       entity.copySync(target.path);
-      copied++;
+      copied.add(target.path);
     }
-    return copied;
   }
 
   // ─── ヘルパー ───

@@ -204,4 +204,30 @@ void main() {
     expect(await merge(), 1);
     expect(await idsOf(target, 'meal_logs'), ['l1']);
   });
+
+  test('途中の表で失敗したら、それまでの表の行も残さない(復元は1つのトランザクション)',
+      () async {
+    await source.insert('meal_logs', {'id': 'l1'});
+    await source.insert('meal_photos', {'id': 'p1', 'meal_log_id': 'l1'});
+    await source.insert('saved_places', {'id': 's1', 'name': '自宅'});
+    // マイプレイスを入れるところで落ちるようにする
+    await target.execute(
+      'CREATE TRIGGER fail_places BEFORE INSERT ON saved_places '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+
+    await expectLater(
+      target.transaction(
+        (txn) => BackupService.mergeInto(
+          target: txn,
+          source: source,
+          formerDocs: '/old',
+        ),
+      ),
+      throwsA(isA<DatabaseException>()),
+    );
+
+    expect(await idsOf(target, 'meal_logs'), isEmpty);
+    expect(await idsOf(target, 'meal_photos'), isEmpty);
+  });
 }
