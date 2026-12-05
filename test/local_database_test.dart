@@ -6,6 +6,7 @@ import 'package:koko_meshi/database/local_database.dart';
 import 'package:koko_meshi/models/meal_log.dart';
 import 'package:koko_meshi/models/meal_photo.dart';
 import 'package:koko_meshi/models/meal_type.dart';
+import 'package:koko_meshi/models/saved_place.dart';
 import 'package:koko_meshi/providers/meal_providers.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -116,5 +117,23 @@ void main() {
     expect(unrelated.existsSync(), isTrue, reason: '記録が指していないファイルは残す');
     expect(container.read(mealLogsProvider).value, isEmpty,
         reason: '一覧からも消える');
+  });
+
+  test('マイプレイスを同じ id で保存し直すと置き換わり、並びは変わらない', () async {
+    SavedPlace place(String id, String name, DateTime createdAt) => SavedPlace(
+      id: id,
+      name: name,
+      latitude: 35,
+      longitude: 139,
+      createdAt: createdAt,
+    );
+    final home = place('a', '自宅', DateTime(2026, 1, 1));
+    await LocalDatabase.insertSavedPlace(home);
+    await LocalDatabase.insertSavedPlace(place('b', '職場', DateTime(2026, 2)));
+
+    await LocalDatabase.insertSavedPlace(place('a', '実家', home.createdAt));
+
+    final places = await LocalDatabase.getSavedPlaces();
+    expect(places.map((p) => p.name), ['実家', '職場']);
   });
 }

@@ -533,9 +533,15 @@ class LocalDatabase {
 
   // --- SavedPlace CRUD ---
 
+  /// マイプレイスを保存する。同じ id があれば置き換える(1つの文なので、
+  /// 途中で失敗して場所が消えることはない)
   static Future<void> insertSavedPlace(SavedPlace place) async {
     final db = await database;
-    await db.insert('saved_places', place.toMap());
+    await db.insert(
+      'saved_places',
+      place.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
     DbChanges.savedPlaces.value++;
   }
 

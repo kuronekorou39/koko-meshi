@@ -127,11 +127,20 @@ class _PlaceSlotTile extends StatelessWidget {
     );
     if (result == null) return;
 
-    // 既存を削除して新規保存
-    if (place != null) {
-      await LocalDatabase.deleteSavedPlace(place.id);
-    }
-    await LocalDatabase.insertSavedPlace(result);
+    // 置き換える。作った日時は元のまま残す(場所の並びは作った順なので、
+    // 作り直すと編集のたびに並びが入れ替わる)
+    await LocalDatabase.insertSavedPlace(
+      place == null
+          ? result
+          : SavedPlace(
+              id: place.id,
+              name: result.name,
+              latitude: result.latitude,
+              longitude: result.longitude,
+              iconType: result.iconType,
+              createdAt: place.createdAt,
+            ),
+    );
 
     if (hostContext.mounted) {
       ScaffoldMessenger.of(

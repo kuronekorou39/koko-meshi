@@ -38,13 +38,8 @@ class _MapFilterSheetState extends State<_MapFilterSheet> {
   void _apply() => Navigator.pop(context, _filter);
 
   void _selectPeriod(MapPeriod period) {
-    final now = DateTime.now();
     setState(
-      () => _filter = _filter.copyWith(
-        dateFrom: period.startFrom(now),
-        dateTo: now,
-        period: period,
-      ),
+      () => _filter = MapFilter.recent(period, keyword: _filter.keyword),
     );
   }
 

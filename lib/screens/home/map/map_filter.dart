@@ -23,27 +23,41 @@ enum MapPeriod {
 
 /// マップに出す記録の絞り込み(期間とキーワード)
 class MapFilter {
+  /// カスタムで選んだ期間の始まりと終わりの日。1週間などの選び方では
+  /// 持たない(比べるときにその時点から遡る。押した時刻で固定すると、
+  /// 日をまたいだあとの新しい記録が出なくなる)
   final DateTime? dateFrom;
   final DateTime? dateTo;
 
-  /// どの選び方で期間を決めたか(チップの選択の表示に使う)
+  /// どの選び方で期間を決めたか
   final MapPeriod? period;
   final String? keyword;
 
   const MapFilter({this.dateFrom, this.dateTo, this.period, this.keyword});
 
-  bool get isActive =>
-      dateFrom != null || (keyword != null && keyword!.isNotEmpty);
+  /// 1週間・1ヶ月などの選び方で絞る
+  const MapFilter.recent(MapPeriod this.period, {this.keyword})
+    : dateFrom = null,
+      dateTo = null;
+
+  bool get isActive => hasPeriod || (keyword != null && keyword!.isNotEmpty);
 
   /// 期間で絞っているか
-  bool get hasPeriod => dateFrom != null && dateTo != null;
+  bool get hasPeriod => period == MapPeriod.custom
+      ? dateFrom != null && dateTo != null
+      : period != null;
 
-  bool matches(MealLog log, List<MealPhoto> photos) {
+  /// [now] の時点で [log] を出すか
+  bool matches(MealLog log, List<MealPhoto> photos, {DateTime? now}) {
+    final period = this.period;
+    final (from, to) = period == null || period == MapPeriod.custom
+        ? (dateFrom, dateTo)
+        : (period.startFrom(now ?? DateTime.now()), null);
+
     // 日付フィルタ。終わりの日は丸ごと含める(カスタムで選んだ最後の日は
     // 0時を指しているので、1日足してから比べる)
-    if (dateFrom != null && log.eatenAt.isBefore(dateFrom!)) return false;
-    if (dateTo != null &&
-        log.eatenAt.isAfter(dateTo!.add(const Duration(days: 1)))) {
+    if (from != null && log.eatenAt.isBefore(from)) return false;
+    if (to != null && log.eatenAt.isAfter(to.add(const Duration(days: 1)))) {
       return false;
     }
 

@@ -23,6 +23,10 @@ extension MealTypeStyle on MealType {
   /// 関係なくダーク用の明るいトーンを使う。
   Color get fgOnPhoto => _fgFor(Brightness.dark);
 
+  /// 地図のピンの色。地図の上は白い縁取りと白いアイコンで描くので、
+  /// テーマに関係なく濃いほうのトーンを使う
+  Color get onMap => _fgFor(Brightness.light);
+
   Color _fgFor(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     return switch (this) {

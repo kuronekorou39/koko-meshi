@@ -46,6 +46,10 @@ class _MapTabState extends ConsumerState<MapTab> {
   GoogleMapController? _mapController;
   LatLng _initialPosition = const LatLng(35.6812, 139.7671);
   LatLng _currentCenter = const LatLng(35.6812, 139.7671);
+
+  /// いまのズーム。視点を切り替えるときに保つ(16に戻すと、引いて
+  /// 見ていた地図が切り替えのたびに寄ってしまう)
+  double _currentZoom = 16;
   bool _loadingPosition = true;
 
   /// 地図に出すラベルの種類。設定に保存され、次に開いたときも保たれる
@@ -94,10 +98,20 @@ class _MapTabState extends ConsumerState<MapTab> {
   // フィルタ
   MapFilter _filter = const MapFilter();
 
+  /// いまのピンを描いたときの色。ライトとダークを切り替えたら描き直す
+  ColorScheme? _markerColors;
+
   @override
   void initState() {
     super.initState();
     _initStartPosition();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final colors = Theme.of(context).colorScheme;
+    if (_markerColors != null && _markerColors != colors) _loadMealMarkers();
   }
 
   @override
@@ -175,6 +189,7 @@ class _MapTabState extends ConsumerState<MapTab> {
     );
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final colors = Theme.of(context).colorScheme;
+    _markerColors = colors;
     final markers = <Marker>{};
     final sheets = <String, MapSheetContent>{};
 
@@ -183,14 +198,13 @@ class _MapTabState extends ConsumerState<MapTab> {
       final logs = groups.byPlace[place.tag] ?? const <MealLogWithPhotos>[];
       final count = logs.length;
 
-      final icon = count > 0
-          ? await createCountBadgeMarker(
-              place.iconType == 'home' ? Icons.home : Icons.star,
-              count,
-              devicePixelRatio: dpr,
-              colors: colors,
-            )
-          : BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueViolet);
+      // 記録の無い場所も同じ形で立てる(件数のバッジだけ出さない)
+      final icon = await countBadgeMarker(
+        place.iconType == 'home' ? Icons.home : Icons.star,
+        count,
+        devicePixelRatio: dpr,
+        colors: colors,
+      );
       if (!mounted) return;
 
       final sheetKey = 'group_${place.tag}';
@@ -207,6 +221,7 @@ class _MapTabState extends ConsumerState<MapTab> {
           markerId: MarkerId('saved_${place.id}'),
           position: LatLng(place.latitude, place.longitude),
           icon: icon,
+          anchor: markerAnchorCenter,
           zIndexInt: 3,
           onTap: count > 0 ? () => _openSheet(sheetKey) : null,
           infoWindow: count == 0
@@ -229,9 +244,11 @@ class _MapTabState extends ConsumerState<MapTab> {
         Marker(
           markerId: MarkerId('meal_${meal.log.id}'),
           position: LatLng(latitude, longitude),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            mealTypeHue(meal.log.mealType),
+          icon: await mealTypeMarker(
+            meal.log.mealType,
+            devicePixelRatio: dpr,
           ),
+          anchor: markerAnchorCenter,
           zIndexInt: 2,
           onTap: () => _openSheet(sheetKey),
         ),
@@ -347,7 +364,7 @@ class _MapTabState extends ConsumerState<MapTab> {
       CameraUpdate.newCameraPosition(
         CameraPosition(
           target: _currentCenter,
-          zoom: 16,
+          zoom: _currentZoom,
           tilt: newTilt,
           bearing: 0,
         ),
@@ -536,6 +553,7 @@ class _MapTabState extends ConsumerState<MapTab> {
             },
             onCameraMove: (position) {
               _currentCenter = position.target;
+              _currentZoom = position.zoom;
               final tilted = position.tilt > 10;
               if (tilted != _isTilted || _showSearchButton) {
                 setState(() {

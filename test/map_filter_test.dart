@@ -74,6 +74,30 @@ void main() {
     });
   });
 
+  test('1週間などは押した時刻ではなく、比べる時点から遡る(日をまたいでも新しい記録が出る)', () {
+    const filter = MapFilter.recent(MapPeriod.week, keyword: 'カレー');
+    expect(filter.isActive, isTrue);
+    expect(filter.hasPeriod, isTrue);
+    expect(filter.keyword, 'カレー');
+
+    final curry = photo(aiName: 'カレー');
+    final today = DateTime(2026, 7, 10, 12);
+    final tomorrow = today.add(const Duration(days: 1));
+    // 翌日に食べた記録も、翌日に見れば出る
+    expect(
+      filter.matches(log(eatenAt: tomorrow), [curry], now: tomorrow),
+      isTrue,
+    );
+    // 8日前のものは出さない
+    expect(
+      filter.matches(log(eatenAt: today.subtract(const Duration(days: 8))), [
+        curry,
+      ], now: today),
+      isFalse,
+    );
+    expect(filter.copyWith(clearPeriod: true).hasPeriod, isFalse);
+  });
+
   test('期間の選び方ごとの始まり', () {
     final now = DateTime(2026, 7, 10, 12);
     expect(MapPeriod.week.startFrom(now), DateTime(2026, 7, 3, 12));

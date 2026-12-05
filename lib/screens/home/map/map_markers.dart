@@ -5,17 +5,106 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../models/meal_type.dart';
+import '../../../theme/meal_type_style.dart';
 
-/// 1件で立てる記録のピンの色(食事の種別ごと)
-double mealTypeHue(MealType type) => switch (type) {
-  MealType.unset => BitmapDescriptor.hueViolet,
-  MealType.eatingOut => BitmapDescriptor.hueOrange,
-  MealType.homeCooking => BitmapDescriptor.hueGreen,
-  MealType.takeout => BitmapDescriptor.hueYellow,
-  MealType.delivery => BitmapDescriptor.hueBlue,
-  MealType.snack => BitmapDescriptor.hueMagenta,
-  MealType.other => BitmapDescriptor.hueRose,
-};
+/// 円いマーカーの中心を、地図上の点に合わせる
+const markerAnchorCenter = Offset(0.5, 0.5);
+
+/// 描いたマーカーを覚えておく。記録が変わるたびに全部のピンを作り直すので、
+/// 同じ絵(種別・件数・色・解像度が同じ)は描き直さない
+final _drawn = <Object, Future<BitmapDescriptor>>{};
+
+Future<BitmapDescriptor> _cached(
+  Object key,
+  Future<BitmapDescriptor> Function() draw,
+) {
+  final hit = _drawn[key];
+  if (hit != null) return hit;
+  final drawing = draw();
+  _drawn[key] = drawing;
+  // 描けなかったものは覚えない(次に描き直す)
+  drawing.then<void>(
+    (_) {},
+    onError: (Object _) {
+      _drawn.remove(key);
+    },
+  );
+  return drawing;
+}
+
+/// 1件で立てる記録のピン。食事の種別の色の円に、種別のアイコンを白で描く。
+/// (Google の既定のピンの色相では、種別の色をアプリとそろえられない)
+Future<BitmapDescriptor> mealTypeMarker(
+  MealType type, {
+  required double devicePixelRatio,
+}) => _cached((
+  'meal',
+  type,
+  devicePixelRatio,
+), () => _drawMealTypeMarker(type, devicePixelRatio));
+
+Future<BitmapDescriptor> _drawMealTypeMarker(MealType type, double dpr) async {
+  final size = 30.0 * dpr;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, size, size));
+  final center = Offset(size / 2, size / 2);
+  final radius = size / 2 - 1.5 * dpr;
+
+  canvas.drawCircle(center, radius, Paint()..color = type.onMap);
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2 * dpr,
+  );
+  _paintIcon(canvas, type.icon, 16 * dpr, center);
+
+  return _toDescriptor(recorder, size, size, dpr);
+}
+
+/// マイプレイスのマーカー。まとめた記録があれば右上に件数を出す。
+/// [devicePixelRatio] は画面の値(地図の上で滲まない解像度で描く)
+Future<BitmapDescriptor> countBadgeMarker(
+  IconData icon,
+  int count, {
+  required double devicePixelRatio,
+  required ColorScheme colors,
+}) => _cached(
+  (
+    'badge',
+    icon,
+    // 100件より上はどれも「99+」なので同じ絵
+    math.min(count, 100),
+    devicePixelRatio,
+    colors.primary,
+    colors.error,
+  ),
+  () => createCountBadgeMarker(
+    icon,
+    count,
+    devicePixelRatio: devicePixelRatio,
+    colors: colors,
+  ),
+);
+
+void _paintIcon(Canvas canvas, IconData icon, double fontSize, Offset center) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: String.fromCharCode(icon.codePoint),
+      style: TextStyle(
+        fontSize: fontSize,
+        fontFamily: icon.fontFamily,
+        package: icon.fontPackage,
+        color: Colors.white,
+      ),
+    ),
+    textDirection: ui.TextDirection.ltr,
+  )..layout();
+  painter.paint(canvas, center - Offset(painter.width / 2, painter.height / 2));
+  painter.dispose();
+}
 
 /// 件数バッジ付きのマーカー(マイプレイスにまとめた記録)を描く。
 /// [devicePixelRatio] は画面の値(地図の上で滲まない解像度で描く)
@@ -48,22 +137,7 @@ Future<BitmapDescriptor> createCountBadgeMarker(
   );
 
   // アイコン
-  final iconPainter = TextPainter(
-    text: TextSpan(
-      text: String.fromCharCode(icon.codePoint),
-      style: TextStyle(
-        fontSize: 20 * dpr,
-        fontFamily: icon.fontFamily,
-        package: icon.fontPackage,
-        color: Colors.white,
-      ),
-    ),
-    textDirection: ui.TextDirection.ltr,
-  )..layout();
-  iconPainter.paint(
-    canvas,
-    Offset((size - iconPainter.width) / 2, (size - iconPainter.height) / 2),
-  );
+  _paintIcon(canvas, icon, 20 * dpr, Offset(size / 2, size / 2));
 
   // バッジ（右上）
   if (count > 0) {
@@ -100,6 +174,7 @@ Future<BitmapDescriptor> createCountBadgeMarker(
         badgeCenter.dy - badgeText.height / 2,
       ),
     );
+    badgeText.dispose();
   }
 
   return _toDescriptor(recorder, size, size, dpr);
@@ -160,6 +235,7 @@ Future<BitmapDescriptor> createLabeledMarker(
     canvas,
     Offset((w - textPainter.width) / 2, pinR * 2 + gap + padding / 2),
   );
+  textPainter.dispose();
 
   return _toDescriptor(recorder, w, h, dpr);
 }
@@ -172,7 +248,9 @@ Future<BitmapDescriptor> _toDescriptor(
 ) async {
   final picture = recorder.endRecording();
   final image = await picture.toImage(width.ceil(), height.ceil());
+  picture.dispose();
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
 
   return BitmapDescriptor.bytes(
     bytes!.buffer.asUint8List(),
