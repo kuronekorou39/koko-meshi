@@ -83,10 +83,23 @@ class _PhotoTile extends StatelessWidget {
   }
 
   Widget _thumbnail() {
-    final image = Image.file(
-      File(item.originalFile.path),
-      fit: BoxFit.cover,
-      gaplessPlayback: true,
+    // タイルの大きさに見合う解像度で読む。原寸で読むと 12MP の写真は1枚で
+    // 48MB ほどになり、まとめて選ぶと全部を同時に展開して落ちうる。
+    // 縦横比は読むまで分からないので、横長の写真を正方形に cover で
+    // 出しても粗くならない幅(辺の 4/3 倍)で読む
+    final image = LayoutBuilder(
+      builder: (context, constraints) {
+        final file = FileImage(File(item.originalFile.path));
+        final side = constraints.biggest.shortestSide;
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        return Image(
+          image: side.isFinite && side > 0
+              ? ResizeImage(file, width: (side * 4 / 3 * dpr).round())
+              : file,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+      },
     );
 
     // クロップ/回転は焼き込み前なのでプレビューには反映しない（編集の

@@ -21,11 +21,17 @@ const _uuid = Uuid();
 /// [fallbackEatenAt](記録した時刻)で埋める。編集のある写真は原本へ
 /// 焼き込み、原本も残す(詳細画面から原本を基準に編集し直せるように)。
 ///
+/// 組ごとに、写真のファイルを先に置いてから記録と写真の行をまとめて書く。
+/// 途中で失敗したら、その組のために置いたファイルを消して例外を投げる
+/// (写真の無い記録を残さない)。それまでに書き終えた組は [onGroupSaved] で
+/// 知らせるので、呼んだ側は保存し直すときにそれを外す(重複させない)。
+///
 /// 焼き込めずに原本のまま保存した写真の枚数を返す。
 Future<int> saveCapturedGroups(
   List<PhotoGroup> groups, {
   required bool aiEnabled,
   required DateTime fallbackEatenAt,
+  void Function(PhotoGroup group)? onGroupSaved,
 }) async {
   var bakeFailures = 0;
   // 場所の判定に使うので1回だけ読む
@@ -38,63 +44,77 @@ Future<int> saveCapturedGroups(
     final lat = position?.lat;
     final lng = position?.lng;
 
-    await LocalDatabase.insertMealLog(
-      MealLog(
-        id: mealLogId,
-        mealType: group.mealType,
-        eatenAt: eatenAt,
-        latitude: lat,
-        longitude: lng,
-        locationTag: position == null
-            ? null
-            : savedPlaceNear(savedPlaces, position.lat, position.lng)?.tag,
-        createdAt: DateTime.now(),
-      ),
-    );
-
-    for (final item in group.photos) {
-      // まずオリジナル（未編集）画像を保存
-      final originalPath = await PhotoService.saveToLocalFromPath(
-        item.originalFile.path,
-      );
-
-      var localPath = originalPath;
-      String? thumbnailPath;
-      String? editParamsJson;
-      if (item.editParams case final params? when item.hasEdits) {
-        final baked = await PhotoEditService.bake(
+    final created = <String>[];
+    try {
+      final photos = <MealPhoto>[];
+      for (final item in group.photos) {
+        // まずオリジナル（未編集）画像を保存
+        final originalPath = await PhotoService.saveToLocalFromPath(
           item.originalFile.path,
-          params,
         );
-        if (baked != null) {
-          localPath = baked.localPath;
-          thumbnailPath = baked.thumbnailPath;
-          editParamsJson = jsonEncode(params.toJson());
-        } else {
-          // 非対応の画像形式やI/Oの失敗。原本で保存を続け、あとでまとめて
-          // 知らせる
-          bakeFailures++;
-        }
-      }
-      thumbnailPath ??= await PhotoService.generateThumbnail(localPath);
+        created.add(originalPath);
 
-      await LocalDatabase.insertMealPhoto(
-        MealPhoto(
-          id: _uuid.v4(),
-          mealLogId: mealLogId,
-          localPath: localPath,
-          originalLocalPath: originalPath,
-          thumbnailUrl: thumbnailPath,
-          skipAi: !aiEnabled,
-          aiStatus: aiEnabled ? 'pending' : 'skipped',
-          editParamsJson: editParamsJson,
-          shotAt: item.exifDateTime ?? eatenAt,
-          latitude: item.exifLatitude ?? lat,
-          longitude: item.exifLongitude ?? lng,
+        var localPath = originalPath;
+        String? thumbnailPath;
+        String? editParamsJson;
+        if (item.editParams case final params? when item.hasEdits) {
+          final baked = await PhotoEditService.bake(
+            item.originalFile.path,
+            params,
+          );
+          if (baked != null) {
+            localPath = baked.localPath;
+            thumbnailPath = baked.thumbnailPath;
+            created.addAll([localPath, ?thumbnailPath]);
+            editParamsJson = jsonEncode(params.toJson());
+          } else {
+            // 非対応の画像形式やI/Oの失敗。原本で保存を続け、あとでまとめて
+            // 知らせる
+            bakeFailures++;
+          }
+        }
+        if (thumbnailPath == null) {
+          thumbnailPath = await PhotoService.generateThumbnail(localPath);
+          created.addAll([?thumbnailPath]);
+        }
+
+        photos.add(
+          MealPhoto(
+            id: _uuid.v4(),
+            mealLogId: mealLogId,
+            localPath: localPath,
+            originalLocalPath: originalPath,
+            thumbnailUrl: thumbnailPath,
+            skipAi: !aiEnabled,
+            aiStatus: aiEnabled ? 'pending' : 'skipped',
+            editParamsJson: editParamsJson,
+            shotAt: item.exifDateTime ?? eatenAt,
+            latitude: item.exifLatitude ?? lat,
+            longitude: item.exifLongitude ?? lng,
+            createdAt: DateTime.now(),
+          ),
+        );
+      }
+
+      await LocalDatabase.insertMealWithPhotos(
+        MealLog(
+          id: mealLogId,
+          mealType: group.mealType,
+          eatenAt: eatenAt,
+          latitude: lat,
+          longitude: lng,
+          locationTag: position == null
+              ? null
+              : savedPlaceNear(savedPlaces, position.lat, position.lng)?.tag,
           createdAt: DateTime.now(),
         ),
+        photos,
       );
+    } catch (_) {
+      await PhotoService.deleteFiles(created);
+      rethrow;
     }
+    onGroupSaved?.call(group);
   }
   return bakeFailures;
 }

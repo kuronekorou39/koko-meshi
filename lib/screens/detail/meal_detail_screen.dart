@@ -314,7 +314,7 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
       ),
     );
 
-    ({String localPath, String thumbnailPath})? baked;
+    ({String localPath, String? thumbnailPath})? baked;
     try {
       baked = await PhotoEditService.bake(editSource, params);
     } finally {

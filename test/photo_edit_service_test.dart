@@ -173,7 +173,7 @@ void main() {
 
     final image = img.decodeJpg(File(baked.localPath).readAsBytesSync())!;
     expect((image.width, image.height), (32, 24));
-    expect(File(baked.thumbnailPath).existsSync(), isTrue);
+    expect(File(baked.thumbnailPath!).existsSync(), isTrue);
     expect(File(original).existsSync(), isTrue);
     expect(File(oldEdited).existsSync(), isFalse);
     expect(File(oldThumb).existsSync(), isFalse);
@@ -222,7 +222,7 @@ void main() {
 
     expect(updated, isNull);
     expect(File(baked.localPath).existsSync(), isFalse);
-    expect(File(baked.thumbnailPath).existsSync(), isFalse);
+    expect(File(baked.thumbnailPath!).existsSync(), isFalse);
     expect(File(original).existsSync(), isTrue);
   });
 

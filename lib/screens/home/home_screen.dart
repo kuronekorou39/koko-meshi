@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -204,38 +206,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final double? lat = position?.latitude;
     final double? lng = position?.longitude;
 
+    final created = <String>[];
     try {
-      // ファイルを先に置く。記録を先に作ると、コピーに失敗したときに写真の
-      // 無い記録が残る
+      // ファイルを先に置いてから、記録と写真の行をまとめて書く。記録を
+      // 先に作ると、コピーに失敗したときに写真の無い記録が残る
       final localPath = await PhotoService.saveToLocalFromPath(xfile.path);
+      created.add(localPath);
       final thumbnailPath = await PhotoService.generateThumbnail(localPath);
+      created.addAll([?thumbnailPath]);
 
-      await LocalDatabase.insertMealLog(MealLog(
-        id: mealLogId,
-        mealType: MealType.unset,
-        eatenAt: DateTime.now(),
-        latitude: lat,
-        longitude: lng,
-        locationTag: locationTag,
-        createdAt: DateTime.now(),
-      ));
-      await LocalDatabase.insertMealPhoto(MealPhoto(
-        id: _uuid.v4(),
-        mealLogId: mealLogId,
-        localPath: localPath,
-        originalLocalPath: localPath,
-        thumbnailUrl: thumbnailPath,
-        skipAi: !aiEnabled,
-        aiStatus: aiEnabled ? 'pending' : 'skipped',
-        shotAt: DateTime.now(),
-        latitude: lat,
-        longitude: lng,
-        createdAt: DateTime.now(),
-      ));
+      await LocalDatabase.insertMealWithPhotos(
+        MealLog(
+          id: mealLogId,
+          mealType: MealType.unset,
+          eatenAt: DateTime.now(),
+          latitude: lat,
+          longitude: lng,
+          locationTag: locationTag,
+          createdAt: DateTime.now(),
+        ),
+        [
+          MealPhoto(
+            id: _uuid.v4(),
+            mealLogId: mealLogId,
+            localPath: localPath,
+            originalLocalPath: localPath,
+            thumbnailUrl: thumbnailPath,
+            skipAi: !aiEnabled,
+            aiStatus: aiEnabled ? 'pending' : 'skipped',
+            shotAt: DateTime.now(),
+            latitude: lat,
+            longitude: lng,
+            createdAt: DateTime.now(),
+          ),
+        ],
+      );
     } catch (e) {
+      await PhotoService.deleteFiles(created);
       _showSaveError(e);
       return;
     }
+    // 写真の置き場所へ写したので、カメラが撮った一時ファイルは要らない
+    unawaited(PhotoService.deleteTemporary([xfile.path]));
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -325,10 +337,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Position? position,
   }) async {
     var added = 0;
+    final created = <String>[];
     try {
       for (final xfile in xfiles) {
+        created.clear();
         final localPath = await PhotoService.saveToLocalFromPath(xfile.path);
+        created.add(localPath);
         final thumbnailPath = await PhotoService.generateThumbnail(localPath);
+        created.addAll([?thumbnailPath]);
 
         // カメラの写真の EXIF には位置が入らないので、撮影画面で取った位置を使う
         final exif = await PhotoService.readExifData(xfile.path);
@@ -351,9 +367,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         added++;
       }
     } catch (e) {
+      // 行を書けなかった写真のために置いたファイルは消す
+      await PhotoService.deleteFiles(created);
       _showSaveError(e);
     }
     if (added == 0) return;
+    // 写したものの一時ファイル(カメラの撮影・ライブラリの写し)は要らない
+    unawaited(
+      PhotoService.deleteTemporary(xfiles.take(added).map((x) => x.path)),
+    );
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

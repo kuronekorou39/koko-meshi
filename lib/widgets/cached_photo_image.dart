@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../config/constants.dart';
@@ -86,7 +88,7 @@ class _CachedPhotoImageState extends State<CachedPhotoImage> {
     }
 
     if (widget.fullQuality || thumbnail == null) {
-      return _file(original ?? thumbnail!);
+      return original == null ? _file(thumbnail!) : _fitted(original);
     }
     if (!widget.sharpen || original == null) return _file(thumbnail);
 
@@ -125,6 +127,36 @@ class _CachedPhotoImageState extends State<CachedPhotoImage> {
               ),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  /// 原本を、出す大きさに見合う解像度で読む。原寸で読むと 12MP の写真は
+  /// 1枚で 48MB ほどになる。
+  ///
+  /// 縦横比は読むまで分からない。[BoxFit.cover] で横長の写真を縦長の枠に
+  /// 出すと、枠の高さに合わせて横がはみ出す。長い辺の 4/3 倍の幅で読めば、
+  /// 4:3 までの写真はどう置いても粗くならない
+  Widget _fitted(String path) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : (widget.width ?? 0);
+        final h = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : (widget.height ?? 0);
+        final longest = math.max(w, h);
+        if (longest <= 0) return _file(path);
+        final pixelWidth =
+            (longest * 4 / 3 * MediaQuery.devicePixelRatioOf(context)).round();
+        return Image(
+          image: ResizeImage(FileImage(File(path)), width: pixelWidth),
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+          gaplessPlayback: true,
         );
       },
     );

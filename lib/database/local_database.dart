@@ -287,6 +287,23 @@ class LocalDatabase {
     DbChanges.mealLogs.value++;
   }
 
+  /// 記録とその写真を、まとめて書く。途中で失敗したら何も残さない
+  /// (記録だけが残ると、写真の無い記録ができ、保存し直すと重複する)
+  static Future<void> insertMealWithPhotos(
+    MealLog log,
+    List<MealPhoto> photos,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert('meal_logs', log.toMap());
+      for (final photo in photos) {
+        await txn.insert('meal_photos', photo.toMap());
+      }
+    });
+    DbChanges.mealLogs.value++;
+    DbChanges.mealPhotos.value++;
+  }
+
   static Future<List<MealLog>> getMealLogs() async {
     final db = await database;
     final maps = await db.query('meal_logs', orderBy: 'eaten_at DESC');

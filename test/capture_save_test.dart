@@ -174,4 +174,37 @@ void main() {
     expect(photo.aiStatus, 'skipped');
     expect(photo.skipAi, isTrue);
   });
+
+  test('途中の組で失敗したら、その組は何も残さず、書けた組を知らせる', () async {
+    final lunch = picked('lunch.jpg', at: DateTime(2026, 7, 1, 12));
+    final dinnerOk = picked('dinner.jpg', at: DateTime(2026, 7, 1, 19));
+    // 2枚目はライブラリの写しが消えていて、写せない
+    final dinnerGone = picked('gone.jpg', at: DateTime(2026, 7, 1, 19, 5));
+    File(dinnerGone.originalFile.path).deleteSync();
+
+    final lunchGroup = PhotoGroup([lunch]);
+    final saved = <PhotoGroup>[];
+    await expectLater(
+      saveCapturedGroups(
+        [
+          lunchGroup,
+          PhotoGroup([dinnerOk, dinnerGone]),
+        ],
+        aiEnabled: true,
+        fallbackEatenAt: DateTime(2026, 7, 2),
+        onGroupSaved: saved.add,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    expect(saved, [lunchGroup]);
+    final log = (await LocalDatabase.getMealLogs()).single;
+    expect(log.eatenAt, DateTime(2026, 7, 1, 12));
+    final photo = (await LocalDatabase.getPhotosForMealLog(log.id)).single;
+    // 夕食の組のために置いたファイル(1枚目の写しとサムネイル)は消えている
+    final photosDir = Directory(p.join(root.path, 'Documents', 'photos'));
+    expect(photosDir.listSync().map((f) => f.path), [photo.localPath]);
+    final thumbsDir = Directory(p.join(root.path, 'Documents', 'thumbnails'));
+    expect(thumbsDir.listSync().map((f) => f.path), [photo.thumbnailUrl]);
+  });
 }

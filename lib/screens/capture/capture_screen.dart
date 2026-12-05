@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -311,11 +313,20 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen>
     // 画面を閉じた後に通知を出すため、アプリ直下のMessengerを先に掴んでおく
     final messenger = ScaffoldMessenger.of(context);
 
+    final saved = <PhotoGroup>[];
     try {
       final bakeFailures = await saveCapturedGroups(
         _selection.snapshot(),
         aiEnabled: _aiEnabled,
         fallbackEatenAt: _capturedAt,
+        onGroupSaved: saved.add,
+      );
+
+      // 写し終えたので、ライブラリから選んだときの一時的な写しは要らない
+      unawaited(
+        PhotoService.deleteTemporary(
+          _selection.photos.map((item) => item.originalFile.path),
+        ),
       );
 
       // 一覧は書き込みの知らせで読み直される
@@ -336,9 +347,22 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen>
       await AiAnalysisService.processPendingPhotos();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存に失敗しました: $e')));
+        // 保存できた組は画面から外す。残したままだと、保存し直したときに
+        // 同じ記録がもう1件できる
+        setState(() {
+          for (final group in saved) {
+            group.photos.forEach(_selection.remove);
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              saved.isEmpty
+                  ? '保存に失敗しました: $e'
+                  : '${saved.length}件は保存しました。残りの保存に失敗しました: $e',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);

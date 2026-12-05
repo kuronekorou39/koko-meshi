@@ -1,15 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
 import '../../database/local_database.dart';
 import '../../models/saved_place.dart';
 import '../../services/location_service.dart';
+import '../../services/photo_service.dart';
 import '../../services/place_matching.dart';
 import '../../widgets/side_gutter.dart';
 import '../../widgets/portrait_lock.dart';
@@ -327,19 +328,6 @@ class _CameraScreenState extends State<CameraScreen>
     }
   }
 
-  /// 回転を適用して保存
-  Future<void> _saveRotated(String srcPath, String destPath) async {
-    final bytes = await File(srcPath).readAsBytes();
-    var image = img.decodeImage(bytes);
-    if (image == null) {
-      await File(srcPath).copy(destPath);
-      return;
-    }
-    image = img.copyRotate(image, angle: _rotationDegrees);
-    final encoded = img.encodeJpg(image, quality: 95);
-    await File(destPath).writeAsBytes(encoded);
-  }
-
   /// 撮り直し
   void _retake() {
     setState(() {
@@ -363,6 +351,7 @@ class _CameraScreenState extends State<CameraScreen>
     if (captured == null || _saving) return;
 
     var photo = captured;
+    var rotationFailed = false;
     if (_rotationDegrees != 0) {
       setState(() => _saving = true);
       try {
@@ -371,14 +360,31 @@ class _CameraScreenState extends State<CameraScreen>
           tempDir.path,
           'rotated_${DateTime.now().millisecondsSinceEpoch}.jpg',
         );
-        await _saveRotated(captured.path, rotatedPath);
-        photo = XFile(rotatedPath);
+        if (await PhotoService.rotatePhoto(
+          captured.path,
+          rotatedPath,
+          _rotationDegrees,
+        )) {
+          photo = XFile(rotatedPath);
+          // 回す前の写真はもう要らない
+          unawaited(PhotoService.deleteTemporary([captured.path]));
+        } else {
+          rotationFailed = true;
+        }
       } catch (e) {
-        // 回せなくても撮った写真は残したいので、そのまま先へ進める
         debugPrint('[Camera] 回転を焼き込めませんでした: $e');
+        rotationFailed = true;
       } finally {
         if (mounted) setState(() => _saving = false);
       }
+    }
+
+    // 回せなくても撮った写真は残したいので、そのまま先へ進める。
+    // 黙って回さずに保存すると、横倒しのまま気づかない
+    if (rotationFailed && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('回転を反映できなかったので、撮ったままの向きで保存します')),
+      );
     }
 
     if (!mounted) return;

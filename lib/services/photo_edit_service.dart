@@ -56,7 +56,7 @@ class PhotoEditService {
 
   /// 編集を [editSource] に焼き込み、写真の置き場所へ保存する。
   /// 焼き込めなかった(HEIC など)ら null
-  static Future<({String localPath, String thumbnailPath})?> bake(
+  static Future<({String localPath, String? thumbnailPath})?> bake(
     String editSource,
     PhotoEditParams params,
   ) async {
