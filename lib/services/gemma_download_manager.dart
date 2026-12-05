@@ -135,6 +135,24 @@ class GemmaDownloadManager {
     }
   }
 
+  /// モデルを端末から消す。ダウンロード中は消さない。
+  Future<void> uninstall(GemmaModelKind kind) async {
+    if (_inFlight.containsKey(kind)) {
+      throw StateError('ダウンロード中は削除できません');
+    }
+    AiLog.instance.add('${kind.label} を削除');
+    try {
+      await GemmaOnDeviceService.instance.uninstall(kind);
+      _installed[kind]!.value = false;
+      _states[kind]!.value = const GemmaDownloadState();
+    } catch (e) {
+      AiLog.instance.add('削除に失敗: ${e.runtimeType} $e');
+      // どこまで消えたか分からないので、実際の状態を見直す
+      await refreshInstalled(kind);
+      rethrow;
+    }
+  }
+
   /// モデルをDLしてインストールする。同じモデルのDLが進行中なら
   /// 同一のFutureを返す(二重DL防止)。
   Future<GemmaInstallSource> download(GemmaModelKind kind) {

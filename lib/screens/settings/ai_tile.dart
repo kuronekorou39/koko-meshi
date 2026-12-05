@@ -89,6 +89,8 @@ class AiTile extends ConsumerWidget {
           // 状態は升の底に寄せる
           const Spacer(),
           if (on) _ModelStatus(fg: fg, onDownload: () => _download(context)),
+          // オフの間だけ消せる。オンのまま消すと、次の解析で使えずに失敗する
+          if (supported && !aiEnabled) const _ModelDeleteLink(),
         ],
       ),
     );
@@ -217,6 +219,80 @@ class _ModelStatus extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// AIをオフにしている間、入っているモデルを消して容量を空ける入口。
+/// 入っていない・ダウンロード中なら出さない
+class _ModelDeleteLink extends StatelessWidget {
+  const _ModelDeleteLink();
+
+  static const _model = GemmaModelKind.e2b;
+
+  Future<void> _delete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('AIのモデルを削除しますか？'),
+        content: Text(
+          '${_model.approxSize}空きます。記録やこれまでの解析結果は消えません。\n'
+          'AIをまた使うときは、ダウンロードし直します。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('やめる'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await GemmaDownloadManager.instance.uninstall(_model);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('AIのモデルを削除しました')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('モデルを削除できませんでした: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mgr = GemmaDownloadManager.instance;
+    final tokens = KokoTokens.of(context);
+    return ValueListenableBuilder<GemmaDownloadState>(
+      valueListenable: mgr.stateOf(_model),
+      builder: (context, dl, _) => ValueListenableBuilder<bool?>(
+        valueListenable: mgr.installedOf(_model),
+        builder: (context, installed, _) {
+          if (dl.downloading || installed != true) {
+            return const SizedBox.shrink();
+          }
+          return TextButton.icon(
+            onPressed: () => _delete(context),
+            style: TextButton.styleFrom(
+              foregroundColor: tokens.textMuted,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: Text(
+              'モデルを削除（${_model.approxSize}）',
+              style: const TextStyle(fontSize: 12),
+            ),
+          );
+        },
+      ),
     );
   }
 }

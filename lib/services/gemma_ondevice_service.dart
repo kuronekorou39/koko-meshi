@@ -265,6 +265,28 @@ image_typeは次の3つから1つ選んでください:
     return _ensureInstalledAndActive(kind, onProgress);
   }
 
+  /// 端末からモデルを消して容量を空ける。
+  ///
+  /// 使っている処理があれば、終わるのを待ってから読み込んだモデルを閉じて
+  /// 消す(貸し出しの列に並ぶ)。adb push で置いた外部の原本には触らない。
+  Future<void> uninstall(GemmaModelKind kind) => _lease.run(() async {
+        await _ensureInit();
+        await _disposeModel();
+        if (Platform.isIOS) {
+          // 自前で落としたファイル。パッケージには外のパスを登録している
+          // だけなので、こちらで消す。消えていれば未インストール扱いになる
+          final file = File(await _selfDownloadPath(kind));
+          if (await file.exists()) await file.delete();
+          try {
+            await FlutterGemma.uninstallModel(kind.fileName);
+          } catch (e) {
+            AiLog.instance.add('登録の削除に失敗(ファイルは消した): $e');
+          }
+          return;
+        }
+        await FlutterGemma.uninstallModel(kind.fileName);
+      });
+
   /// 指定モデルをロードしてチャットを準備。ロード所要msを返す。
   /// 別モデルがロード済みなら破棄してから切り替える。[withModel] から呼ぶ。
   Future<int> _load(GemmaModelKind kind) async {
@@ -286,6 +308,12 @@ image_typeは次の3つから1つ選んでください:
   }
 
   Future<int> _loadFresh(GemmaModelKind kind) async {
+    // 入っていないモデルをここで落とさない。読み込みの延長で 2.4GB の
+    // ダウンロードが黙って始まる(消した直後に解析が回ると落とし直していた)。
+    // 落とすのは設定の「ダウンロード」([install])からだけ
+    if (!await isInstalled(kind)) {
+      throw StateError('${kind.label} が入っていません');
+    }
     // アクティブモデルをこのkindに設定(インストール済みならDLはスキップされる)
     await _ensureInstalledAndActive(kind, null);
     // vendorパッチ経由で画像の実効解像度を設定(メッセージ送信時に反映される)
