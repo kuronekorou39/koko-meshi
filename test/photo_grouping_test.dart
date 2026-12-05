@@ -82,6 +82,24 @@ void main() {
       ]);
       expect(groups, [[0, 1]], reason: 'GPSが無い写真は多いので分けない');
     });
+
+    test('GPSの無い写真が挟まっても、離れた2店はつながらない', () {
+      final groups = groupShots([
+        shot(lat: 35.4658, lng: 139.6222), // 1軒目
+        shot(minutes: 20), // GPSなし(1軒目のデザートなど)
+        shot(minutes: 40, lat: 35.4758, lng: 139.6222), // 約1.1km 先の2軒目
+      ]);
+      expect(groups, [[0, 1], [2]]);
+    });
+
+    test('GPSの無い写真を挟んでも、同じ店の写真はまとまる', () {
+      final groups = groupShots([
+        shot(lat: 35.4658, lng: 139.6222),
+        shot(minutes: 20),
+        shot(minutes: 40, lat: 35.46583, lng: 139.6222), // 約3m
+      ]);
+      expect(groups, [[0, 1, 2]]);
+    });
   });
 
   group('撮影日時が無い写真', () {

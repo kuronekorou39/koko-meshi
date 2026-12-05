@@ -43,12 +43,19 @@ List<List<int>> groupShots(List<GroupableShot> shots) {
   dated.sort((a, b) => shots[a].shotAt!.compareTo(shots[b].shotAt!));
 
   final groups = <List<int>>[];
+  // いまの組で最後に位置を持っていた写真。GPS の無い写真が間に挟まっても、
+  // 場所の比べ先を失わないようにする(挟まった1枚で離れた2店がつながっていた)
+  GroupableShot? lastPositioned;
   for (final index in dated) {
-    if (groups.isEmpty || _startsNewGroup(shots[groups.last.last], shots[index])) {
+    final shot = shots[index];
+    if (groups.isEmpty ||
+        _startsNewGroup(shots[groups.last.last], shot, lastPositioned)) {
       groups.add([index]);
+      lastPositioned = null;
     } else {
       groups.last.add(index);
     }
+    if (shot.hasPosition) lastPositioned = shot;
   }
 
   // 日時が無いものは同じ食事だと確かめる手立てが無いので、1枚ずつ独立させる
@@ -58,17 +65,24 @@ List<List<int>> groupShots(List<GroupableShot> shots) {
   return groups;
 }
 
-/// [next] を [previous] と別の食事として扱うか
-bool _startsNewGroup(GroupableShot previous, GroupableShot next) {
+/// [next] を、直前の写真 [previous] の組と別の食事として扱うか。
+///
+/// 時間は直前の写真と比べる。場所は、その組で最後に位置を持っていた写真
+/// [lastPositioned] と比べる。
+bool _startsNewGroup(
+  GroupableShot previous,
+  GroupableShot next,
+  GroupableShot? lastPositioned,
+) {
   final gap = next.shotAt!.difference(previous.shotAt!).abs();
   if (gap.inMinutes > AppConstants.groupingTimeWindowHours * 60) return true;
 
   // 位置はどちらも持っているときだけ見る。EXIFにGPSが無い写真は多いので、
   // 片方でも欠けていたら時間の判定に任せる
-  if (previous.hasPosition && next.hasPosition) {
+  if (lastPositioned != null && next.hasPosition) {
     final distance = Geolocator.distanceBetween(
-      previous.latitude!,
-      previous.longitude!,
+      lastPositioned.latitude!,
+      lastPositioned.longitude!,
       next.latitude!,
       next.longitude!,
     );
