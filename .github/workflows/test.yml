@@ -27,7 +27,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.6 # release.yml とローカルに揃える
+          flutter-version-file: pubspec.yaml # 版は pubspec.yaml の environment.flutter の1か所で決める
           cache: true
 
       - run: flutter pub get

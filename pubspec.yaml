@@ -5,6 +5,9 @@ version: 0.13.2+32
 
 environment:
   sdk: ^3.11.0
+  # 手元と CI(.github/workflows の flutter-version-file)で使う Flutter の版。
+  # 上げるときはここだけを変える
+  flutter: 3.47.1
 
 dependencies:
   flutter:

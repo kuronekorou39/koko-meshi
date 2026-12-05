@@ -75,7 +75,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.6 # ローカル開発環境と揃える (Dart 3.12)
+          flutter-version-file: pubspec.yaml # 版は pubspec.yaml の environment.flutter の1か所で決める
           cache: true
 
       - run: flutter pub get
@@ -147,7 +147,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.6 # 他のワークフローとローカルに揃える
+          flutter-version-file: pubspec.yaml # 版は pubspec.yaml の environment.flutter の1か所で決める
           cache: true
 
       - run: flutter pub get
