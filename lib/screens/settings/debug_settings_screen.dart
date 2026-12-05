@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/app_settings_providers.dart';
 import '../../providers/update_providers.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/update_service.dart';
@@ -41,9 +42,24 @@ class _DebugSettingsScreenState extends ConsumerState<DebugSettingsScreen> {
     await ref.read(appUpdateProvider.notifier).checkNow();
   }
 
+  /// 試作の機能を切り替え、置き場所(マップなど)にすぐ映す
+  Future<void> _setFunFeature(FunFeature feature, bool enabled) async {
+    await AppSettings.setFunFeature(feature, enabled);
+    if (!mounted) return;
+    ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
+    // どこに出るのかを伝える。オンにしたあと迷わせないため
+    if (enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(feature.hint)),
+      );
+    }
+  }
+
   Future<void> _hide() async {
     final hadBeta = AppSettings.includeBetaUpdates;
     await AppSettings.setDebugMode(false);
+    // 隠すと試作の機能も切れる。マップの再生ボタンなども消す
+    ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
     if (hadBeta) {
       // 隠すとテスト版の受け取りも切れる。知らせもそれに合わせる。
       // 問い合わせは画面を閉じてからでよいので待たない
@@ -56,6 +72,7 @@ class _DebugSettingsScreenState extends ConsumerState<DebugSettingsScreen> {
   Widget build(BuildContext context) {
     final tokens = KokoTokens.of(context);
     final update = ref.watch(appUpdateProvider);
+    final funEnabled = ref.watch(funFeaturesProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('デバッグ')),
@@ -103,6 +120,25 @@ class _DebugSettingsScreenState extends ConsumerState<DebugSettingsScreen> {
               ),
             ),
           ),
+          _SectionLabel('試作の機能'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final feature in FunFeature.values) ...[
+                  if (feature != FunFeature.values.first)
+                    const Divider(height: 1),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.auto_awesome_motion_outlined),
+                    title: Text(feature.label),
+                    subtitle: Text(feature.description),
+                    value: funEnabled.contains(feature),
+                    onChanged: (on) => _setFunFeature(feature, on),
+                  ),
+                ],
+              ],
+            ),
+          ),
           _SectionLabel(''),
           Card(
             clipBehavior: Clip.antiAlias,
@@ -112,7 +148,9 @@ class _DebugSettingsScreenState extends ConsumerState<DebugSettingsScreen> {
                 color: tokens.textMuted,
               ),
               title: const Text('デバッグを隠す'),
-              subtitle: const Text('テスト版の受け取りも切ります。バージョンを5回タップするとまた出ます'),
+              subtitle: const Text(
+                'テスト版の受け取りと試作の機能も切ります。バージョンを5回タップするとまた出ます',
+              ),
               onTap: _hide,
             ),
           ),

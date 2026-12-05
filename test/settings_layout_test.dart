@@ -66,9 +66,12 @@ void main() {
       // 画面そのものは送れない
       expect(find.byType(Scrollable), findsNothing);
 
-      // AI・記録・場所・フォント・遊び要素・位置情報・バックアップ
+      // AI・記録・場所・詳細設定・位置情報・バックアップ。
+      // 試作の機能(軌跡の再生)はデバッグの中なので升は無い
       final tiles = find.byType(BentoTile);
-      expect(tiles, findsNWidgets(6 + FunFeature.values.length));
+      expect(tiles, findsNWidgets(6));
+      expect(find.text('詳細設定'), findsOneWidget);
+      expect(find.text('軌跡の再生'), findsNothing);
       final screen = Offset.zero & entry.value;
       for (final element in tiles.evaluate()) {
         final box = element.renderObject! as RenderBox;

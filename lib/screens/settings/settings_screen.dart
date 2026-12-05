@@ -10,7 +10,7 @@ import '../../services/storage_stats.dart';
 import '../../theme/app_theme.dart';
 import 'ai_tile.dart';
 import 'backup_tile.dart';
-import 'font_settings_screen.dart';
+import 'advanced_settings_screen.dart';
 import 'saved_places_tile.dart';
 import 'settings_footer.dart';
 import 'settings_widgets.dart';
@@ -60,18 +60,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _setExportExifGps(bool enabled) async {
     await AppSettings.setExportExifGps(enabled);
     if (mounted) setState(() => _exportExifGps = enabled);
-  }
-
-  Future<void> _setFunFeature(FunFeature feature, bool enabled) async {
-    await AppSettings.setFunFeature(feature, enabled);
-    if (!mounted) return;
-    ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
-    // 升には名前しか出ないので、オンにしたときに何がどこに出るかを伝える
-    if (enabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${feature.description}。${feature.hint}')),
-      );
-    }
   }
 
   @override
@@ -195,25 +183,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  /// 小さい升(フォント・遊び要素・位置情報)
+  /// 小さい升(詳細設定・位置情報)
   List<Widget> _buildSmallTiles() {
     final tokens = KokoTokens.of(context);
-    final funEnabled = ref.watch(funFeaturesProvider);
 
     return [
+      // めったに変えないもの(フォントなど)は、升を分けずにここへまとめる
       BentoTile(
         minContentSize: BentoTile.smallMinSize,
-        onTap: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const FontSettingsScreen())),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AdvancedSettingsScreen()),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const BentoTileIcon(Icons.text_fields_outlined),
+            const BentoTileIcon(Icons.tune),
             const Spacer(),
-            const BentoTileLabel('フォント'),
+            const BentoTileLabel('詳細設定'),
             Text(
-              ref.watch(appFontProvider).label,
+              'フォント: ${ref.watch(appFontProvider).label}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
@@ -221,14 +209,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
       ),
-      // 記録には要らないが、あると楽しい機能。[FunFeature] に足せばここに並ぶ
-      for (final feature in FunFeature.values)
-        BentoToggleTile(
-          icon: Icons.auto_awesome_motion_outlined,
-          label: feature.label,
-          value: funEnabled.contains(feature),
-          onChanged: (on) => _setFunFeature(feature, on),
-        ),
       // 付けるかどうかは保存のたびに尋ねるので、ここでは説明しない
       BentoToggleTile(
         icon: Icons.add_location_alt_outlined,

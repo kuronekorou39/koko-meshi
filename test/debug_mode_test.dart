@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koko_meshi/providers/app_settings_providers.dart';
 import 'package:koko_meshi/screens/settings/settings_footer.dart';
 import 'package:koko_meshi/services/app_settings_service.dart';
 import 'package:koko_meshi/theme/app_theme.dart';
@@ -89,6 +90,8 @@ void main() {
 
       await tester.tap(find.text('デバッグ'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('デバッグを隠す'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('デバッグを隠す'));
       await tester.pumpAndSettle();
 
@@ -114,5 +117,43 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('軌跡の再生はデバッグの中で切り替え、隠すと一緒に切れる', (tester) async {
+    await AppSettings.setDebugMode(true);
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(null),
+          home: Scaffold(
+            body: Center(
+              child: Consumer(
+                builder: (context, r, _) {
+                  ref = r;
+                  return const SettingsFooter();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('デバッグ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('軌跡の再生'));
+    await tester.pumpAndSettle();
+    expect(AppSettings.funFeatures, {FunFeature.trace});
+    // マップの再生ボタンはこれを見ている
+    expect(ref.read(funFeaturesProvider), {FunFeature.trace});
+
+    await tester.ensureVisible(find.text('デバッグを隠す'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('デバッグを隠す'));
+    await tester.pumpAndSettle();
+    expect(AppSettings.funFeatures, isEmpty);
+    expect(ref.read(funFeaturesProvider), isEmpty);
   });
 }

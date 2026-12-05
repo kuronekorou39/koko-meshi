@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/constants.dart';
+import '../../providers/app_settings_providers.dart';
 import '../../providers/update_providers.dart';
 import '../../services/app_settings_service.dart';
 import '../../theme/app_theme.dart';
@@ -70,6 +71,8 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
     _taps = 0;
     await AppSettings.setDebugMode(true);
     if (!mounted) return;
+    // デバッグを出している間だけ効く設定(試作の機能)を読み直す
+    ref.read(funFeaturesProvider.notifier).state = AppSettings.funFeatures;
     setState(() {});
     ScaffoldMessenger.of(
       context,

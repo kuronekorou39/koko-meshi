@@ -8,6 +8,28 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await AppSettings.init();
+    // 試作の機能はデバッグを出している間だけ効く
+    await AppSettings.setDebugMode(true);
+  });
+
+  test('デバッグを出していなければ、前の版で保存したものがあっても効かない', () async {
+    SharedPreferences.setMockInitialValues({
+      'fun_features': ['trace'],
+    });
+    await AppSettings.init();
+    expect(AppSettings.funFeatures, isEmpty);
+
+    await AppSettings.setDebugMode(true);
+    expect(AppSettings.funFeatures, {FunFeature.trace});
+  });
+
+  test('デバッグを隠すと切れ、また出してもオフのまま', () async {
+    await AppSettings.setFunFeature(FunFeature.trace, true);
+    await AppSettings.setDebugMode(false);
+    expect(AppSettings.funFeatures, isEmpty);
+
+    await AppSettings.setDebugMode(true);
+    expect(AppSettings.funFeatures, isEmpty);
   });
 
   test('既定ではどの遊び要素もオフ', () {
@@ -42,6 +64,7 @@ void main() {
   test('知らない名前が保存されていても無視して読める', () async {
     SharedPreferences.setMockInitialValues({
       'fun_features': ['trace', 'removed_feature'],
+      'debug_mode': true,
     });
     await AppSettings.init();
     expect(AppSettings.funFeatures, {FunFeature.trace});

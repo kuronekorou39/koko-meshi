@@ -26,10 +26,11 @@ enum AppFont {
   final String description;
 }
 
-/// 記録そのものには要らないが、あると楽しい機能。
+/// 記録そのものには要らない、試しに作った機能。
 ///
-/// 食事を記録するのに必要ではないので、既定では出さない。使いたい人だけが
-/// 設定で足す。増やすときはここに追加すれば、設定画面にも項目が並ぶ。
+/// 一般には出さない。デバッグの画面でだけ切り替えられ、デバッグを出して
+/// いる間だけ効く(隠すと一緒に切れる)。増やすときはここに追加すれば、
+/// デバッグの画面にも項目が並ぶ。
 enum FunFeature {
   trace(
     '軌跡の再生',
@@ -138,7 +139,10 @@ class AppSettings {
   /// (見えなくなった設定が効いたまま残らないように)
   static Future<void> setDebugMode(bool enabled) async {
     await _prefs?.setBool(_keyDebugMode, enabled);
-    if (!enabled) await setIncludeBetaUpdates(false);
+    if (!enabled) {
+      await setIncludeBetaUpdates(false);
+      await _prefs?.remove(_keyFunFeatures);
+    }
   }
 
   /// 全員に配る前のテスト版も、更新として受け取るか(Android のみ)。
@@ -150,11 +154,15 @@ class AppSettings {
     await _prefs?.setBool(_keyIncludeBetaUpdates, enabled);
   }
 
-  // --- 遊び要素 ---
+  // --- 試作の機能(デバッグの中) ---
   static const _keyFunFeatures = 'fun_features';
 
-  /// 有効にしている遊び要素。既定は空(どれも出さない)
+  /// 有効にしている試作の機能。既定は空(どれも出さない)。
+  ///
+  /// デバッグを出していなければ空。前の版では設定の升から誰でもオンに
+  /// できたので、そのとき保存したものが残っていても効かせない
   static Set<FunFeature> get funFeatures {
+    if (!debugMode) return const {};
     final names = _prefs?.getStringList(_keyFunFeatures);
     if (names == null) return const {};
     return names
