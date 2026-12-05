@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../config/constants.dart';
 import '../database/local_database.dart';
 import '../models/meal_photo.dart';
 import '../models/meal_type.dart';
@@ -94,9 +95,17 @@ class AiAnalysisService {
     if (mode == AiAnalysisMode.off) return; // AI解析オフ: 何もしない
 
     var photos = await LocalDatabase.getPendingAiPhotos();
-    // failed・processing状態の写真もリトライ対象に含める
+    // failed・processing状態の写真もリトライ対象に含める。回数の上限に
+    // 達したものは除く(落ちる写真を起動のたびにやり直さない)
     final failedPhotos = await LocalDatabase.getFailedAiPhotos();
-    final stuckPhotos = await LocalDatabase.getStuckAiPhotos();
+    final stuckPhotos = <MealPhoto>[];
+    for (final photo in await LocalDatabase.getStuckAiPhotos()) {
+      if (photo.aiAttempts < AppConstants.aiMaxAttempts) {
+        stuckPhotos.add(photo);
+      } else {
+        await LocalDatabase.patchMealPhoto(photo.id, giveUpIfStuck);
+      }
+    }
     photos = [...photos, ...failedPhotos, ...stuckPhotos];
     if (photos.isEmpty) return;
 
@@ -364,8 +373,24 @@ class AiAnalysisService {
   static MealPhoto? claimForAnalysis(MealPhoto current) {
     const waiting = {'pending', 'failed', 'processing'};
     if (current.skipAi || !waiting.contains(current.aiStatus)) return null;
-    return current.copyWith(aiStatus: 'processing', clearAiError: true);
+    return current.copyWith(
+      aiStatus: 'processing',
+      clearAiError: true,
+      aiAttempts: current.aiAttempts + 1,
+    );
   }
+
+  /// 解析の途中で止まったまま(processing)、上限の回数まで試した写真を
+  /// 失敗にする。解析の途中でアプリが落ちる写真だと考えられ、自動では
+  /// もうやり直さない
+  @visibleForTesting
+  static MealPhoto? giveUpIfStuck(MealPhoto current) =>
+      current.aiStatus == 'processing'
+          ? current.copyWith(
+              aiStatus: 'failed',
+              aiError: '何度か試しても解析を終えられませんでした（再解析でやり直せます）',
+            )
+          : null;
 
   /// 解析の結果を書く行。**解析の間に依頼が変わっていなければ**(processing
   /// のままなら)だけ [apply] し、変わっていたら null(書かない)。

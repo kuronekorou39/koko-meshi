@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koko_meshi/config/constants.dart';
 import 'package:koko_meshi/database/local_database.dart';
 import 'package:koko_meshi/models/meal_photo.dart';
 import 'package:koko_meshi/services/ai_analysis_service.dart';
@@ -59,6 +60,29 @@ void main() {
             AiAnalysisService.claimForAnalysis(photo(status: status));
         expect(claimed?.aiStatus, 'processing', reason: status);
       }
+    });
+
+    test('始めるたびに回数を数える', () {
+      final first = AiAnalysisService.claimForAnalysis(photo())!;
+      expect(first.aiAttempts, 1);
+      final second = AiAnalysisService.claimForAnalysis(
+        first.copyWith(aiStatus: 'failed'),
+      )!;
+      expect(second.aiAttempts, 2);
+    });
+
+    test('途中で止まったまま上限まで試した写真は、失敗にしてやり直さない', () {
+      final given = AiAnalysisService.giveUpIfStuck(
+        photo(status: 'processing'),
+      );
+      expect(given?.aiStatus, 'failed');
+      expect(given?.aiError, contains('再解析'));
+      // その間に済んだ・頼み直された写真には触れない
+      expect(AiAnalysisService.giveUpIfStuck(photo()), isNull);
+      expect(
+        AiAnalysisService.giveUpIfStuck(photo(status: 'completed')),
+        isNull,
+      );
     });
 
     test('スキップにされた・済んだ写真は始めない', () {
@@ -173,5 +197,27 @@ void main() {
           'missing', (cur) => cur.copyWith(aiStatus: 'completed'));
       expect(written, isNull);
     });
+  });
+
+  test('失敗した写真は、上限の回数に達したら自動ではやり直さない', () async {
+    sqfliteFfiInit();
+    await LocalDatabase.openInMemoryForTest(databaseFactoryFfi);
+    addTearDown(LocalDatabase.close);
+
+    await LocalDatabase.insertMealPhoto(
+      photo(status: 'failed').copyWith(aiAttempts: 2),
+    );
+    expect(await LocalDatabase.getFailedAiPhotos(), hasLength(1));
+
+    await LocalDatabase.patchMealPhoto(
+      'p1',
+      (cur) => cur.copyWith(aiAttempts: AppConstants.aiMaxAttempts),
+    );
+    expect(await LocalDatabase.getFailedAiPhotos(), isEmpty);
+    // 数は DB に残る(アプリを入れ直さないかぎり、起動し直しても同じ)
+    expect(
+      (await LocalDatabase.getMealPhoto('p1'))?.aiAttempts,
+      AppConstants.aiMaxAttempts,
+    );
   });
 }

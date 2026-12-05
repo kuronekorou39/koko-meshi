@@ -21,6 +21,10 @@ class MealPhoto {
   /// 見込みが無いものを永久に蒸し返さないために分けている
   final String aiStatus;
   final String? aiError; // 解析できなかった理由(failed/unavailable時。表示用)
+
+  /// 自動で解析しにいった回数。`AppConstants.aiMaxAttempts` に達したら
+  /// やり直さない。手で再解析を頼んだら 0 に戻す
+  final int aiAttempts;
   final String? aiMenuName;
   final int? aiEstimatedPrice;
   final int? aiEstimatedCalories;
@@ -51,6 +55,7 @@ class MealPhoto {
     this.thumbnailUrl,
     this.aiStatus = 'pending',
     this.aiError,
+    this.aiAttempts = 0,
     this.aiMenuName,
     this.aiEstimatedPrice,
     this.aiEstimatedCalories,
@@ -106,6 +111,7 @@ class MealPhoto {
       'thumbnail_url': _stored(thumbnailUrl),
       'ai_status': aiStatus,
       'ai_error': aiError,
+      'ai_attempts': aiAttempts,
       'ai_menu_name': aiMenuName,
       'ai_estimated_price': aiEstimatedPrice,
       'ai_estimated_calories': aiEstimatedCalories,
@@ -135,6 +141,7 @@ class MealPhoto {
       thumbnailUrl: _resolved(map['thumbnail_url'] as String?),
       aiStatus: map['ai_status'] as String? ?? 'pending',
       aiError: map['ai_error'] as String?,
+      aiAttempts: map['ai_attempts'] as int? ?? 0,
       aiMenuName: map['ai_menu_name'] as String?,
       aiEstimatedPrice: map['ai_estimated_price'] as int?,
       aiEstimatedCalories: map['ai_estimated_calories'] as int?,
@@ -173,6 +180,7 @@ class MealPhoto {
     String? aiStatus,
     String? aiError,
     bool clearAiError = false,
+    int? aiAttempts,
     String? aiMenuName,
     int? aiEstimatedPrice,
     int? aiEstimatedCalories,
@@ -207,6 +215,7 @@ class MealPhoto {
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       aiStatus: aiStatus ?? this.aiStatus,
       aiError: pick(aiError, clearAiError, this.aiError),
+      aiAttempts: aiAttempts ?? this.aiAttempts,
       aiMenuName: pick(aiMenuName, clearAiResult, this.aiMenuName),
       aiEstimatedPrice:
           pick(aiEstimatedPrice, clearAiResult, this.aiEstimatedPrice),

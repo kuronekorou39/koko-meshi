@@ -215,6 +215,8 @@ class _MealDetailScreenState extends ConsumerState<MealDetailScreen> {
       photo.id,
       (cur) => cur.copyWith(
         aiStatus: 'pending',
+        // 手で頼んだので、自動でやり直した回数は数え直す
+        aiAttempts: 0,
         skipAi: false,
         aiHint: aiHint,
         clearAiHint: clearHint,

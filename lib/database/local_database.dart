@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
+import '../config/constants.dart';
 import '../models/diet_advice.dart';
 import '../models/meal_log.dart';
 import '../models/meal_photo.dart';
@@ -45,7 +46,7 @@ class LocalDatabase {
   }
 
   /// スキーマの版。列やテーブルを変えたら上げて、[_onUpgrade] に移行を足す
-  static const _schemaVersion = 14;
+  static const _schemaVersion = 15;
 
   static Future<Database> _initDatabase() async {
     // 写真のパスの読み替えに使う。行を読む前・移行の前に要る
@@ -132,6 +133,7 @@ class LocalDatabase {
         user_corrected_calories INTEGER,
         ai_hint TEXT,
         ai_advice TEXT,
+        ai_attempts INTEGER NOT NULL DEFAULT 0,
         upload_status TEXT NOT NULL DEFAULT 'pending',
         skip_ai INTEGER NOT NULL DEFAULT 0,
         edit_params TEXT,
@@ -145,6 +147,17 @@ class LocalDatabase {
     await _createSavedPlacesTable(db);
     await _createDietAdvicesTable(db);
   }
+
+  /// テスト用: [oldVersion] の形で作った [db] を、本物のマイグレーションで
+  /// 今のスキーマへ上げる
+  @visibleForTesting
+  static Future<void> upgradeForTest(Database db, int oldVersion) =>
+      _onUpgrade(db, oldVersion, _schemaVersion);
+
+  /// テスト用: 新しく入れたときに作るスキーマで [db] を作る
+  @visibleForTesting
+  static Future<void> createForTest(Database db) =>
+      _onCreate(db, _schemaVersion);
 
   static Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
@@ -195,6 +208,12 @@ class LocalDatabase {
       // 写真のパスを、ドキュメントディレクトリからの相対パスにする。iOS は
       // アプリの更新でコンテナのパスが変わり、絶対パスだと写真が開けなくなる
       await migratePhotoPaths(db);
+    }
+    if (oldVersion < 15) {
+      // 自動で解析しにいった回数。落ちる写真を起動のたびにやり直さない
+      await db.execute(
+        'ALTER TABLE meal_photos ADD COLUMN ai_attempts INTEGER NOT NULL DEFAULT 0',
+      );
     }
   }
 
@@ -448,12 +467,13 @@ class LocalDatabase {
     return maps.map((m) => MealPhoto.fromMap(m)).toList();
   }
 
+  /// 失敗した写真のうち、まだやり直す回数が残っているもの
   static Future<List<MealPhoto>> getFailedAiPhotos() async {
     final db = await database;
     final maps = await db.query(
       'meal_photos',
-      where: 'ai_status = ? AND skip_ai = 0',
-      whereArgs: ['failed'],
+      where: 'ai_status = ? AND skip_ai = 0 AND ai_attempts < ?',
+      whereArgs: ['failed', AppConstants.aiMaxAttempts],
     );
     return maps.map((m) => MealPhoto.fromMap(m)).toList();
   }
