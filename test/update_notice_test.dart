@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koko_meshi/providers/update_providers.dart';
 import 'package:koko_meshi/screens/home/timeline/update_banner.dart';
 import 'package:koko_meshi/screens/settings/settings_footer.dart';
 import 'package:koko_meshi/services/app_settings_service.dart';
@@ -72,11 +73,43 @@ void main() {
     expect(find.textContaining('新しいバージョン'), findsNothing);
     expect(find.text('更新を確認'), findsOneWidget);
 
-    // テストでは通信が 400 で返るので、前回の結果(出ていない)のまま
+    // テストでは通信が 400 で返る。問い合わせられなかったのに「最新です」
+    // とは言わない
     await tester.tap(find.text('更新を確認'));
     await tester.pumpAndSettle();
 
-    expect(find.text('お使いのバージョンが最新です'), findsOneWidget);
+    expect(find.text('お使いのバージョンが最新です'), findsNothing);
+    expect(find.textContaining('更新を確認できませんでした'), findsOneWidget);
     expect(find.text('更新を確認'), findsOneWidget);
+  });
+
+  testWidgets('問い合わせに失敗しても、前に見つけた版の知らせは消さない', (tester) async {
+    await seed(latest: '1.2.0');
+    await pumpBoth(tester);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsFooter)),
+    );
+    await container.read(appUpdateProvider.notifier).checkNow();
+    await tester.pumpAndSettle();
+
+    final state = container.read(appUpdateProvider);
+    expect(state.hasError, isTrue);
+    expect(state.valueOrNull?.version, '1.2.0');
+    expect(find.text('v1.2.0 が出ています'), findsOneWidget);
+  });
+
+  testWidgets('テスト版の知らせは、テスト版と分かるように出す', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'update_last_checked': DateTime.now().millisecondsSinceEpoch,
+      'update_latest_version': '1.2.0',
+      'update_latest_url': 'https://example.com/kokomeshi-v1.2.0.apk',
+      'update_latest_is_beta': true,
+    });
+    await AppSettings.init();
+    await pumpBoth(tester);
+
+    expect(find.text('新しいバージョン v1.2.0（テスト版） があります'), findsOneWidget);
+    expect(find.text('v1.2.0（テスト版） が出ています'), findsOneWidget);
   });
 }

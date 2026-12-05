@@ -125,11 +125,24 @@ class AppSettings {
     await _prefs?.setStringList(_keyLastMapPosition, ['$lat', '$lng']);
   }
 
-  // --- テスト版の更新 ---
+  // --- デバッグ ---
+  static const _keyDebugMode = 'debug_mode';
   static const _keyIncludeBetaUpdates = 'include_beta_updates';
 
+  /// デバッグを出しているか(設定のいちばん下のバージョンを5回続けて
+  /// タップすると出る)。中身はテスト版の受け取りなど、配る側が自分の端末で
+  /// 確かめるためのもので、ふつうの利用には要らない
+  static bool get debugMode => _prefs?.getBool(_keyDebugMode) ?? false;
+
+  /// デバッグを出す・隠す。隠すときはテスト版の受け取りも切る
+  /// (見えなくなった設定が効いたまま残らないように)
+  static Future<void> setDebugMode(bool enabled) async {
+    await _prefs?.setBool(_keyDebugMode, enabled);
+    if (!enabled) await setIncludeBetaUpdates(false);
+  }
+
   /// 全員に配る前のテスト版も、更新として受け取るか(Android のみ)。
-  /// 既定はオフ。配る側が自分の端末で確かめるための設定
+  /// 既定はオフ。切り替えはデバッグの画面から
   static bool get includeBetaUpdates =>
       _prefs?.getBool(_keyIncludeBetaUpdates) ?? false;
 

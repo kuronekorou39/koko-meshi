@@ -16,13 +16,18 @@ class AppUpdateNotifier extends AsyncNotifier<AppUpdate?> {
   Future<AppUpdate?> build() => UpdateService.check();
 
   /// 間隔を無視して問い合わせ直す(設定から確かめるとき、テスト版の
-  /// 受け取りを切り替えたとき)。問い合わせている間も前の結果は出しておく
+  /// 受け取りを切り替えたとき)。問い合わせている間も前の結果は出しておく。
+  ///
+  /// 問い合わせに失敗したら state は AsyncError になる(前の結果は持った
+  /// まま)。呼んだ側はそれを見て「確認できませんでした」と伝える
   Future<AppUpdate?> checkNow() async {
     // 起動時の問い合わせがまだなら、終わるのを待つ。あとから終わった
     // 古い結果で上書きされないように
     if (state.isLoading) await future.catchError((Object _) => null);
-    state = const AsyncLoading<AppUpdate?>().copyWithPrevious(state);
-    state = await AsyncValue.guard(() => UpdateService.check(force: true));
+    final previous = state;
+    state = const AsyncLoading<AppUpdate?>().copyWithPrevious(previous);
+    final next = await AsyncValue.guard(() => UpdateService.check(force: true));
+    state = next.hasError ? next.copyWithPrevious(previous) : next;
     return state.valueOrNull;
   }
 
@@ -31,7 +36,12 @@ class AppUpdateNotifier extends AsyncNotifier<AppUpdate?> {
   Future<void> dismiss(AppUpdate update) async {
     await UpdateService.dismiss(update.version);
     state = AsyncData(
-      AppUpdate(version: update.version, url: update.url, dismissed: true),
+      AppUpdate(
+        version: update.version,
+        url: update.url,
+        dismissed: true,
+        isBeta: update.isBeta,
+      ),
     );
   }
 }

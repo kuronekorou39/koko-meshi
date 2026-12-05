@@ -39,7 +39,7 @@ class UpdateBanner extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '新しいバージョン v${update.version} があります',
+                  '新しいバージョン ${update.label} があります',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

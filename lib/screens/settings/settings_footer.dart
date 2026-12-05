@@ -1,17 +1,15 @@
-import 'dart:io' show Platform;
+import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/constants.dart';
-import '../../config/features.dart';
 import '../../providers/update_providers.dart';
 import '../../services/app_settings_service.dart';
 import '../../theme/app_theme.dart';
-import 'analysis_bench_screen.dart';
+import 'debug_settings_screen.dart';
 
 /// 箱の外の1行(バージョン・更新・このアプリについて)
 class SettingsFooter extends ConsumerStatefulWidget {
@@ -22,7 +20,15 @@ class SettingsFooter extends ConsumerStatefulWidget {
 }
 
 class _SettingsFooterState extends ConsumerState<SettingsFooter> {
+  /// デバッグを出すのに要る、バージョンの連続タップの回数
+  static const _unlockTaps = 5;
+
+  /// タップの間がこれより空いたら数え直す
+  static const _tapWindow = Duration(milliseconds: 600);
+
   String _appVersion = '';
+  int _taps = 0;
+  Timer? _tapReset;
 
   @override
   void initState() {
@@ -30,36 +36,52 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
     _loadVersion();
   }
 
+  @override
+  void dispose() {
+    _tapReset?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadVersion() async {
     final info = await PackageInfo.fromPlatform();
     if (mounted) setState(() => _appVersion = info.version);
   }
 
-  /// 間隔を置かずに問い合わせる。出ていなければそう伝える
+  /// 間隔を置かずに問い合わせる。出ていなければそう伝える。
+  /// 問い合わせられなかったときは「最新です」と言わない
   Future<void> _checkUpdateNow() async {
     final update = await ref.read(appUpdateProvider.notifier).checkNow();
     if (!mounted || update != null) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('お使いのバージョンが最新です')));
+    final failed = ref.read(appUpdateProvider).hasError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(failed ? '更新を確認できませんでした（通信を確かめてください）' : 'お使いのバージョンが最新です'),
+      ),
+    );
   }
 
-  /// テスト版(全員に配る前の版)も更新として受け取るかを切り替える。
-  ///
-  /// 配る側が自分の端末で確かめるための設定で、ふつうの利用には要らない。
-  /// 升を1つ使うほどのものではないので、バージョンの長押しに置く。
-  /// テスト版の経路があるのは自前配布の Android だけ
-  Future<void> _toggleBetaUpdates() async {
-    if (!Platform.isAndroid) return;
-    final enabled = !AppSettings.includeBetaUpdates;
-    await AppSettings.setIncludeBetaUpdates(enabled);
+  /// バージョンを続けて5回タップすると、デバッグの入口を出す
+  /// (u2b-loop・OmniVerse と同じ。押した見た目は出さない)
+  Future<void> _onVersionTap() async {
+    if (!debugModeAvailable || AppSettings.debugMode) return;
+    _tapReset?.cancel();
+    _tapReset = Timer(_tapWindow, () => _taps = 0);
+    if (++_taps < _unlockTaps) return;
+    _taps = 0;
+    await AppSettings.setDebugMode(true);
     if (!mounted) return;
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(enabled ? 'テスト版も受け取ります' : 'テスト版の受け取りをやめました')),
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('デバッグを出しました')));
+  }
+
+  Future<void> _openDebug() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const DebugSettingsScreen()),
     );
-    // 切り替えた結果をすぐ反映する(オフにしたらテスト版の知らせを消す)
-    await _checkUpdateNow();
+    // 隠した・テスト版を切り替えたのを、この行にも映す
+    if (mounted) setState(() {});
   }
 
   /// プライバシーポリシーとライセンスの入口。ポリシーはストアの審査で
@@ -122,7 +144,8 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
         mainAxisSize: MainAxisSize.min,
         children: [
           GestureDetector(
-            onLongPress: _toggleBetaUpdates,
+            behavior: HitTestBehavior.opaque,
+            onTap: _onVersionTap,
             child: Text(
               AppSettings.includeBetaUpdates
                   ? 'ココメシ v$_appVersion（テスト版も受け取る）'
@@ -140,7 +163,7 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
                 mode: LaunchMode.externalApplication,
               ),
               icon: const Icon(Icons.system_update_alt, size: 16),
-              label: Text('v${update.version} が出ています'),
+              label: Text('${update.label} が出ています'),
             )
           else
             TextButton(
@@ -153,15 +176,11 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
             onPressed: _showAbout,
             child: const Text('このアプリについて'),
           ),
-          // プロンプト調整の効果を測るための計測画面。開発ビルド、または
-          // 旗を立てたリリースビルド(実データで測るため)でだけ出す
-          if (kDebugMode || AppFeatures.analysisBench)
+          if (debugModeAvailable && AppSettings.debugMode)
             TextButton(
               style: linkStyle,
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AnalysisBenchScreen()),
-              ),
-              child: const Text('解析ベンチ'),
+              onPressed: _openDebug,
+              child: const Text('デバッグ'),
             ),
         ],
       ),

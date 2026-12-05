@@ -61,17 +61,17 @@ void main() {
   });
 
   group('newerOf', () {
-    const stable = (version: '0.13.0', url: 'stable');
-    const beta = (version: '0.13.1', url: 'beta');
+    const stable = (version: '0.13.0', url: 'stable', isBeta: false);
+    const beta = (version: '0.13.1', url: 'beta', isBeta: true);
 
     test('テスト版のほうが新しければテスト版', () {
       expect(UpdateService.newerOf(stable, beta), beta);
     });
 
     test('公開版が追いついたら公開版(同じ版なら公開版を優先)', () {
-      const caughtUp = (version: '0.13.1', url: 'stable');
+      const caughtUp = (version: '0.13.1', url: 'stable', isBeta: false);
       expect(UpdateService.newerOf(caughtUp, beta), caughtUp);
-      const ahead = (version: '0.14.0', url: 'stable');
+      const ahead = (version: '0.14.0', url: 'stable', isBeta: false);
       expect(UpdateService.newerOf(ahead, beta), ahead);
     });
 
@@ -79,6 +79,30 @@ void main() {
       expect(UpdateService.newerOf(null, beta), beta);
       expect(UpdateService.newerOf(stable, null), stable);
       expect(UpdateService.newerOf(null, null), isNull);
+    });
+  });
+
+  group('asRelease', () {
+    test('テスト版かどうかを添える。案内が無ければ null', () {
+      const manifest = (version: '0.13.1', url: 'u');
+      expect(
+        UpdateService.asRelease(manifest, isBeta: true),
+        (version: '0.13.1', url: 'u', isBeta: true),
+      );
+      expect(UpdateService.asRelease(manifest)?.isBeta, isFalse);
+      expect(UpdateService.asRelease(null), isNull);
+    });
+
+    test('知らせに出す名前は、テスト版ならそう書く', () {
+      const stable = AppUpdate(version: '0.14.0', url: 'u', dismissed: false);
+      const beta = AppUpdate(
+        version: '0.14.0',
+        url: 'u',
+        dismissed: false,
+        isBeta: true,
+      );
+      expect(stable.label, 'v0.14.0');
+      expect(beta.label, 'v0.14.0（テスト版）');
     });
   });
 

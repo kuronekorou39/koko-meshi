@@ -57,6 +57,7 @@ class UpdateService {
   static const _keyLastChecked = 'update_last_checked';
   static const _keyLatestVersion = 'update_latest_version';
   static const _keyLatestUrl = 'update_latest_url';
+  static const _keyLatestIsBeta = 'update_latest_is_beta';
   static const _keyDismissed = 'update_dismissed_version';
 
   /// 前回の結果を含めた、いま出せる更新情報。
@@ -74,11 +75,16 @@ class UpdateService {
       version: latest,
       url: url,
       dismissed: prefs.getString(_keyDismissed) == latest,
+      isBeta: prefs.getBool(_keyLatestIsBeta) ?? false,
     );
   }
 
   /// 必要なら問い合わせて、結果を保存する。
-  /// [force] で間隔を無視する(設定画面から手動で確認するとき)。
+  ///
+  /// [force] で間隔を無視する(設定画面から手動で確認するとき)。手動の
+  /// ときは、問い合わせに失敗したら例外を投げる(前の結果を返すと「最新です」
+  /// と出てしまい、通信できなかったことが伝わらない)。自動のときは黙って
+  /// 前の結果を返す。どちらも前の結果は消さない
   static Future<AppUpdate?> check({bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -94,7 +100,7 @@ class UpdateService {
       // 取れなければ例外になり、下で前回の結果を返す。失敗しても前回の
       // 結果は消さない(通信できないことは更新が無いことではない)
       final latest = Platform.isIOS
-          ? parseAppStoreLookup(await _getJson(_appStoreLookupApi))
+          ? asRelease(parseAppStoreLookup(await _getJson(_appStoreLookupApi)))
           : await _fetchSelfHosted();
 
       await prefs.setInt(
@@ -106,28 +112,30 @@ class UpdateService {
         // 前の結果を残すと、もう無い版を知らせ続けてしまう
         await prefs.remove(_keyLatestVersion);
         await prefs.remove(_keyLatestUrl);
+        await prefs.remove(_keyLatestIsBeta);
         return null;
       }
       await prefs.setString(_keyLatestVersion, normalize(latest.version));
       await prefs.setString(_keyLatestUrl, latest.url);
+      await prefs.setBool(_keyLatestIsBeta, latest.isBeta);
       return await cached();
-    } on TimeoutException {
-      return cached();
-    } on SocketException {
-      return cached();
     } catch (e) {
-      debugPrint('[Update] failed: $e');
+      if (e is! TimeoutException && e is! SocketException) {
+        debugPrint('[Update] failed: $e');
+      }
+      if (force) rethrow;
       return cached();
     }
   }
 
   /// Android: 配布元の案内を読む。テスト版を受け取る端末は update-beta.json
   /// も見て、新しいほうを返す
-  static Future<({String version, String url})?> _fetchSelfHosted() async {
-    var latest = parseManifest(await _getJson(_updateJsonUrl));
+  static Future<ReleaseInfo?> _fetchSelfHosted() async {
+    var latest = asRelease(parseManifest(await _getJson(_updateJsonUrl)));
     if (AppSettings.includeBetaUpdates) {
       try {
-        latest = newerOf(latest, parseManifest(await _getJson(_betaJsonUrl)));
+        final beta = parseManifest(await _getJson(_betaJsonUrl));
+        latest = newerOf(latest, asRelease(beta, isBeta: true));
       } catch (e) {
         // テスト版の案内が読めなくても、公開版の確認は続ける。サイトは
         // 存在しないパスにも HTML を 200 で返すので、テスト版を一度も
@@ -158,11 +166,18 @@ class UpdateService {
     return (version: version, url: url);
   }
 
-  /// 2つの案内のうち新しいほう。片方が無ければもう片方
-  static ({String version, String url})? newerOf(
-    ({String version, String url})? a,
-    ({String version, String url})? b,
-  ) {
+  /// 案内から取り出した版に、テスト版かどうかを添える
+  static ReleaseInfo? asRelease(
+    ({String version, String url})? manifest, {
+    bool isBeta = false,
+  }) => manifest == null
+      ? null
+      : (version: manifest.version, url: manifest.url, isBeta: isBeta);
+
+  /// 2つの案内のうち新しいほう。片方が無ければもう片方。同じ版なら [a]
+  /// (公開版を先に渡す。テスト版で確かめた APK をそのまま全員に配ったとき、
+  /// 「テスト版」と出し続けないように)
+  static ReleaseInfo? newerOf(ReleaseInfo? a, ReleaseInfo? b) {
     if (a == null) return b;
     if (b == null) return a;
     return isNewer(b.version, a.version) ? b : a;
@@ -217,15 +232,25 @@ class UpdateService {
       .toList();
 }
 
+/// 配布元に出ている版。[isBeta] は update-beta.json から取ったもの
+typedef ReleaseInfo = ({String version, String url, bool isBeta});
+
 /// 出ている新しいバージョン。
 class AppUpdate {
   const AppUpdate({
     required this.version,
     required this.url,
     required this.dismissed,
+    this.isBeta = false,
   });
 
   final String version;
+
+  /// テスト版(全員に配る前の版)か。テスト版を受け取る端末にだけ出る
+  final bool isBeta;
+
+  /// 知らせに出す版の名前。テスト版はそれと分かるようにする
+  String get label => isBeta ? 'v$version（テスト版）' : 'v$version';
 
   /// 更新を取りに行く先。Android は APK そのもの、iOS は App Store のページ
   final String url;
