@@ -402,11 +402,14 @@ class _AdjustSlider extends StatelessWidget {
               inactiveTrackColor: EditorColors.outline,
               overlayColor: EditorColors.accent.withValues(alpha: 0.12),
             ),
+            // 整数に丸める。横の数字は丸めて出すので、「0」に戻したつもりで
+            // 0.4 などが残ると、見た目は無編集なのに編集済み扱いになる
+            // (全画素の焼き込み・破棄の確認が走る)
             child: Slider(
               value: value,
               min: range.min,
               max: range.max,
-              onChanged: onChanged,
+              onChanged: (v) => onChanged(v.roundToDouble()),
             ),
           ),
         ),

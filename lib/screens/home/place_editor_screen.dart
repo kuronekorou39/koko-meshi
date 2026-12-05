@@ -10,6 +10,7 @@ import '../../services/location_service.dart';
 import '../../services/places_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/map_overlay_button.dart';
+import '../../widgets/portrait_lock.dart';
 
 /// マイプレイス編集画面
 ///
@@ -40,7 +41,8 @@ class PlaceEditorScreen extends StatefulWidget {
   State<PlaceEditorScreen> createState() => _PlaceEditorScreenState();
 }
 
-class _PlaceEditorScreenState extends State<PlaceEditorScreen> {
+class _PlaceEditorScreenState extends State<PlaceEditorScreen>
+    with PortraitLock {
   static const _defaultPosition = LatLng(35.6812, 139.7671); // 東京駅
 
   GoogleMapController? _mapController;

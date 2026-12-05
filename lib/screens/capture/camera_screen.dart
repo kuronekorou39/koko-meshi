@@ -12,6 +12,7 @@ import '../../models/saved_place.dart';
 import '../../services/location_service.dart';
 import '../../services/place_matching.dart';
 import '../../widgets/side_gutter.dart';
+import '../../widgets/portrait_lock.dart';
 
 /// カメラ画面の撮影結果
 class CameraCaptureResult {
@@ -39,7 +40,7 @@ class CameraScreen extends StatefulWidget {
 }
 
 class _CameraScreenState extends State<CameraScreen>
-    with WidgetsBindingObserver, TickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin, PortraitLock {
   CameraController? _controller;
   List<CameraDescription> _cameras = [];
   bool _isInitialized = false;

@@ -9,6 +9,7 @@ import '../../widgets/side_gutter.dart';
 import 'editor_painters.dart';
 import 'editor_panels.dart';
 import 'photo_edit_core.dart';
+import '../../widgets/portrait_lock.dart';
 
 /// 統合フォトエディタ（切り抜き / フィルター / 調整）。
 ///
@@ -170,7 +171,7 @@ class PhotoEditorScreen extends StatefulWidget {
 }
 
 class _PhotoEditorScreenState extends State<PhotoEditorScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, PortraitLock {
   // ---- 画像 ----
   ui.Image? _preview;
   int _srcW = 0;
@@ -517,6 +518,14 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen>
     if (_settleController.isAnimating) _settleController.stop();
     _settleFrom = null;
     _settleTo = null;
+  }
+
+  /// 動いている途中なら、行き先の状態にして止める
+  void _finishSettle() {
+    if (!_settleController.isAnimating) return;
+    // 値を1にすると _onSettleTick が行き先の状態を書き込む
+    _settleController.value = 1;
+    _stopSettle();
   }
 
   /// 枠をviewportいっぱいへ再フィット（枠内に見えている内容は不変）
@@ -1110,6 +1119,9 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen>
 
   void _handleDone() {
     if (!_initialized) return;
+    // 枠の寄せ直しや90°回転の途中なら、行き先まで進めてから決める。
+    // 途中の角度と枠のまま確定すると、90°ボタンの直後なら45°前後になる
+    _finishSettle();
     Navigator.pop(context, PhotoEditApplied(_buildCurrentParams()));
   }
 

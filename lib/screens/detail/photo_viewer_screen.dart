@@ -42,6 +42,10 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   @override
   void dispose() {
     _pageController.dispose();
+    // 表示を隠したまま戻ると、全画面表示がアプリ全体に残る
+    if (!_showUI) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     super.dispose();
   }
 

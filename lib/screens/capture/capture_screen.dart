@@ -13,6 +13,7 @@ import '../editor/photo_editor_screen.dart';
 import 'capture_save.dart';
 import 'capture_selection.dart';
 import 'capture_widgets.dart';
+import '../../widgets/portrait_lock.dart';
 
 /// ライブラリから選んだ写真を、食事ごとに分けて記録する画面
 class CaptureScreen extends ConsumerStatefulWidget {
@@ -24,7 +25,8 @@ class CaptureScreen extends ConsumerStatefulWidget {
   ConsumerState<CaptureScreen> createState() => _CaptureScreenState();
 }
 
-class _CaptureScreenState extends ConsumerState<CaptureScreen> {
+class _CaptureScreenState extends ConsumerState<CaptureScreen>
+    with PortraitLock {
   final _selection = CaptureSelection();
   bool _saving = false;
   bool _aiEnabled = true; // AI解析ON/OFF

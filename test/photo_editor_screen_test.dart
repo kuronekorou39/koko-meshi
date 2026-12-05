@@ -22,19 +22,8 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  testWidgets('切り抜き・フィルター・調整のタブを行き来できる', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(400, 800);
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(null),
-        home: PhotoEditorScreen(imagePath: photoPath),
-      ),
-    );
-
-    // 画像の読み込みは本物の入出力とデコードなので、テストの時計の外で待つ
+  /// 画像の読み込みは本物の入出力とデコードなので、テストの時計の外で待つ
+  Future<void> waitForImage(WidgetTester tester) async {
     await tester.runAsync(() async {
       for (var i = 0; i < 100; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -43,6 +32,24 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+  }
+
+  void useSmallScreen(WidgetTester tester) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets('切り抜き・フィルター・調整のタブを行き来できる', (tester) async {
+    useSmallScreen(tester);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(null),
+        home: PhotoEditorScreen(imagePath: photoPath),
+      ),
+    );
+    await waitForImage(tester);
 
     // 切り抜き: ルーラーと縦横比
     expect(find.byTooltip('90度回転'), findsOneWidget);
@@ -65,5 +72,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('90度回転'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('90度回転の途中で完了を押しても、回し終えた向きで決まる', (tester) async {
+    useSmallScreen(tester);
+    PhotoEditOutcome? outcome;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(null),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              outcome = await Navigator.push<PhotoEditOutcome>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PhotoEditorScreen(imagePath: photoPath),
+                ),
+              );
+            },
+            child: const Text('開く'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('開く'));
+    await tester.pump();
+    await waitForImage(tester);
+
+    await tester.tap(find.byTooltip('90度回転'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byTooltip('完了'));
+    await tester.pumpAndSettle();
+
+    final applied = outcome as PhotoEditApplied;
+    expect(applied.params.rotationDeg, 90);
+  });
+
+  testWidgets('調整のスライダーは整数に丸める(0に戻せば無編集に戻る)', (tester) async {
+    useSmallScreen(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(null),
+        home: PhotoEditorScreen(imagePath: photoPath),
+      ),
+    );
+    await waitForImage(tester);
+    await tester.tap(find.text('調整'));
+    await tester.pumpAndSettle();
+
+    final brightness = find.byType(Slider).first;
+    await tester.drag(brightness, const Offset(7.3, 0));
+    await tester.pumpAndSettle();
+    final value = tester.widget<Slider>(brightness).value;
+    expect(value, isNot(0));
+    expect(value, value.roundToDouble());
   });
 }
