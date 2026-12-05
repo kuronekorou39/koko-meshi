@@ -88,9 +88,34 @@ class BackupService {
 
   // ─── エクスポート ───
 
+  /// 書き出したzipの名前の頭。片づけるときに見分ける
+  static const _exportPrefix = 'kokomeshi-backup-';
+
+  /// 前に書き出したzipを消す(数百MB〜数GBあり、一時ディレクトリに
+  /// 溜まっていた)。
+  ///
+  /// 共有を閉じた直後には消さない。受け取ったアプリ(ドライブなど)が、
+  /// 共有のあとで読みに来ることがあるため。次に書き出すときと、アプリを
+  /// 起動したときに消す
+  static Future<void> deleteOldExports() async {
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      if (!tmpDir.existsSync()) return;
+      for (final file in tmpDir.listSync().whereType<File>()) {
+        final name = p.basename(file.path);
+        if (name.startsWith(_exportPrefix) && name.endsWith('.zip')) {
+          file.deleteSync();
+        }
+      }
+    } catch (e) {
+      debugPrint('[Backup] Failed to delete old exports: $e');
+    }
+  }
+
   /// 全データ(DB+写真+設定)を1つのzipにまとめ、そのファイルパスを返す。
   /// 呼び出し側で share_plus 等を使って保存先を選ばせる。
   static Future<String> export() async {
+    await deleteOldExports();
     final docsDir = await getApplicationDocumentsDirectory();
     final dbDir = await getDatabasesPath();
     final tmpDir = await getTemporaryDirectory();
@@ -140,10 +165,10 @@ class BackupService {
         .replaceAll(RegExp(r'[:T]'), '-')
         .split('.')
         .first;
-    final zipPath = p.join(tmpDir.path, 'kokomeshi-backup-$stamp.zip');
+    final zipPath = p.join(tmpDir.path, '$_exportPrefix$stamp.zip');
     await Isolate.run(() => _zipEntries(entries, zipPath));
 
-    // 5. staging掃除(zipは呼び出し側が共有後に消す)
+    // 5. staging掃除(zipは次に書き出すとき・次に起動したときに消す)
     try {
       stagingDir.deleteSync(recursive: true);
     } catch (_) {}

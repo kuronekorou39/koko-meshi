@@ -148,6 +148,8 @@ class GemmaDownloadManager {
   Future<GemmaInstallSource> _download(GemmaModelKind kind) async {
     final notifier = _states[kind]!;
     notifier.value = const GemmaDownloadState(downloading: true);
+    // 前回の失敗の詳細を今回の失敗に混ぜない
+    _lastFailureDetail = null;
     AiLog.instance.startAttempt('${kind.label} のDL開始');
     try {
       final source = await GemmaOnDeviceService.instance.install(

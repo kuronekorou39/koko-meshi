@@ -20,6 +20,25 @@ final class TimelineMealRow extends TimelineRow {
   final List<MealLog> logs;
 }
 
+/// カレンダーで辿れる範囲。記録のある月を全部含め、少なくとも 2020 年から
+/// [now] の1年先までは開ける。
+///
+/// 決め打ちの 2020〜2030 年だと、それより前の写真を取り込んだ記録は
+/// カレンダーで辿れず、2030 年には今日が範囲の外になって落ちる
+({DateTime first, DateTime last}) calendarRange(
+  Iterable<MealLog> logs,
+  DateTime now,
+) {
+  var first = DateTime(2020);
+  var last = DateTime(now.year + 1, now.month, now.day);
+  for (final log in logs) {
+    final at = log.eatenAt;
+    if (at.isBefore(first)) first = DateTime(at.year, at.month);
+    if (at.isAfter(last)) last = DateTime(at.year, at.month + 1, 0);
+  }
+  return (first: first, last: last);
+}
+
 /// 一覧(リスト・グリッド)の並べ方の計算。
 ///
 /// 描くときと同じ寸法で、表示を切り替えたときに選んでいた日のあたりへ

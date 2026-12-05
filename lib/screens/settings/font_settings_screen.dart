@@ -44,8 +44,10 @@ class FontSettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _select(WidgetRef ref, AppFont font) async {
-    await AppSettings.setFont(font);
+    // 先に画面へ反映する。保存を待ってからだと、その間に戻ったときに
+    // 閉じた画面の ref を使うことになる
     ref.read(appFontProvider.notifier).state = font;
+    await AppSettings.setFont(font);
   }
 
   Widget _sectionLabel(BuildContext context, String text) {

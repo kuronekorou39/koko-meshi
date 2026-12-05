@@ -11,17 +11,21 @@ import '../theme/app_theme.dart';
 /// 置いてからゆっくり浮かび上がらせる。
 ///
 /// 待っている間に別の画面が上に載ったときや、[targetKey] の相手が画面に
-/// 無いときは、何もせず false を返す。
+/// 無いとき、[stillWanted] が false を返したとき(同じ画面の中で別のタブへ
+/// 移ったなど)は、何もせず false を返す。
 Future<bool> showCoachMark(
   BuildContext context, {
   required GlobalKey targetKey,
   required String message,
   Duration delay = const Duration(seconds: 2),
+  bool Function()? stillWanted,
 }) async {
   if (delay > Duration.zero) await Future<void>.delayed(delay);
   if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
     return false;
   }
+  // タブは重ねて持っているので、隠れたタブの相手も画面にあるように見える
+  if (stillWanted != null && !stillWanted()) return false;
 
   final box = targetKey.currentContext?.findRenderObject() as RenderBox?;
   if (box == null || !box.attached || !box.hasSize) return false;

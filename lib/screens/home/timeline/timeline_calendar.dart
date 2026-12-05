@@ -124,10 +124,11 @@ class TimelineCalendar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final tokens = KokoTokens.of(context);
 
+    final range = calendarRange(mealLogs, DateTime.now());
     return TableCalendar<MealLog>(
       locale: 'ja_JP',
-      firstDay: DateTime(2020),
-      lastDay: DateTime(2030),
+      firstDay: range.first,
+      lastDay: range.last,
       focusedDay: focusedDay,
       selectedDayPredicate: (day) => isSameDay(selectedDay, day),
       eventLoader: (day) => grouped[_dayOf(day)] ?? [],

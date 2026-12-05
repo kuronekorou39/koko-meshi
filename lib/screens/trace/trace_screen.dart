@@ -194,6 +194,10 @@ class _TraceScreenState extends State<TraceScreen>
   }
 
   Future<void> _load() async {
+    // 読み込みの間は地図を外す。外した地図のコントローラを持ったままだと、
+    // 次の地図ができる前にカメラを動かそうとして、もう無い地図を呼ぶ
+    _mapController?.dispose();
+    _mapController = null;
     setState(() {
       _loading = true;
       _error = null;

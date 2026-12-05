@@ -10,6 +10,7 @@ import '../../../services/photo_service.dart';
 import '../../../widgets/app_logo.dart';
 import '../../../widgets/coach_mark.dart';
 import '../../../widgets/meal_card.dart';
+import '../../../theme/app_theme.dart';
 import '../home_rail.dart';
 import 'period_summary_card.dart';
 import 'timeline_calendar.dart';
@@ -78,6 +79,8 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
         final shown = await showCoachMark(
           context,
           targetKey: _viewModeKey,
+          // 待っている間にマップへ移ったら、地図の上には出さない
+          stillWanted: () => mounted && widget.isActive,
           message: '表示を切り替えられます。\nリスト・グリッド・カレンダーの3つから選べます。',
         );
         if (shown) await AppSettings.markCoachTipSeen(CoachTip.viewMode);
@@ -115,7 +118,8 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
     final mealLogsAsync = ref.watch(mealLogsProvider);
     // 写真は記録ごとに問い合わせず、まとめて受け取る。読み直しの間も
     // 前の値を出し続けるので、解析が終わるたびに一覧が消えることはない
-    final photosByLog = ref.watch(mealPhotosByLogProvider).valueOrNull;
+    final photosAsync = ref.watch(mealPhotosByLogProvider);
+    final photosByLog = photosAsync.valueOrNull;
     final nav = widget.nav;
 
     final actions = [
@@ -165,6 +169,14 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
                         if (mealLogs.isEmpty) return const TimelineEmptyState();
                         // 写真が揃う前に並べると、空のカードが一度出てしまう
                         if (photosByLog == null) {
+                          // 読めなかったら回り続けず、そう伝えて読み直せるようにする
+                          if (photosAsync.hasError && !photosAsync.isLoading) {
+                            return _PhotosLoadError(
+                              error: photosAsync.error!,
+                              onRetry: () =>
+                                  ref.invalidate(mealPhotosByLogProvider),
+                            );
+                          }
                           return const Center(
                             child: CircularProgressIndicator(),
                           );
@@ -324,6 +336,44 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 写真をまとめて読めなかったときの表示
+class _PhotosLoadError extends StatelessWidget {
+  const _PhotosLoadError({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KokoTokens.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, color: tokens.textMuted),
+            const SizedBox(height: 8),
+            Text(
+              '写真を読み込めませんでした',
+              style: TextStyle(color: tokens.textMuted),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$error',
+              style: TextStyle(fontSize: 12, color: tokens.textFaint),
+              textAlign: TextAlign.center,
+              maxLines: 3,
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onRetry, child: const Text('読み直す')),
+          ],
+        ),
+      ),
     );
   }
 }

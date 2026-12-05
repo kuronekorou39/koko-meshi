@@ -201,7 +201,8 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen>
     });
 
     final result = await PlacesService.searchByText(query);
-    if (!mounted) return;
+    // 待っている間に打ち直した・×で消した。古い言葉の結果は出さない
+    if (!mounted || _searchController.text.trim() != query.trim()) return;
 
     setState(() {
       _isSearching = false;
@@ -378,6 +379,8 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen>
               ? IconButton(
                   icon: const Icon(Icons.clear, size: 20),
                   onPressed: () {
+                    // 待っている検索も止める(消したあとに結果が戻ってくる)
+                    _searchDebounce?.cancel();
                     _searchController.clear();
                     setState(() {
                       _searchResults = [];
@@ -399,7 +402,10 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen>
         textInputAction: TextInputAction.search,
         onChanged: (value) {
           _searchDebounce?.cancel();
-          _searchDebounce = Timer(const Duration(milliseconds: 500), () {
+          // かな漢字変換の途中(未確定の文字がある)では探さない。検索は
+          // 呼ぶたびに課金される API で、上限はプロジェクト全体で共有している
+          if (_searchController.value.composing.isValid) return;
+          _searchDebounce = Timer(const Duration(milliseconds: 600), () {
             _searchPlaces(value);
           });
         },

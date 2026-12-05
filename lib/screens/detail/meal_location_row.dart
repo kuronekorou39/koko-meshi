@@ -41,10 +41,18 @@ class MealLocationRow extends ConsumerWidget {
           : Future.value(null),
       builder: (_, snapshot) {
         final address = snapshot.data;
-        final parts = [?placeName, ?address];
-        if (parts.isEmpty) return const SizedBox.shrink();
-        final text = parts.join('　');
         final canOpenMap = lat != null && lng != null;
+        final parts = [?placeName, ?address];
+        if (parts.isEmpty) {
+          // 座標はあるのに住所が引けなかった(通信できない・海の上など)。
+          // 行ごと消すと地図へ飛べなくなるので、住所の代わりにそう書く
+          if (!canOpenMap ||
+              snapshot.connectionState != ConnectionState.done) {
+            return const SizedBox.shrink();
+          }
+          parts.add('住所は分かりません（地図で見る）');
+        }
+        final text = parts.join('　');
 
         return Padding(
           padding: const EdgeInsets.only(top: 10),

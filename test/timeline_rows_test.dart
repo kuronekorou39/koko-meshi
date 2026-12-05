@@ -113,4 +113,29 @@ void main() {
       );
     });
   });
+
+  group('カレンダーで辿れる範囲', () {
+    final now = DateTime(2026, 7, 10);
+
+    test('ふだんは 2020 年から1年先まで', () {
+      final range = calendarRange(logs, now);
+      expect(range.first, DateTime(2020));
+      expect(range.last, DateTime(2027, 7, 10));
+    });
+
+    test('それより前・先の記録があれば、その月まで広げる', () {
+      final range = calendarRange([
+        ...logs,
+        at('old', DateTime(2018, 5, 20, 12)),
+        at('future', DateTime(2028, 2, 3, 12)),
+      ], now);
+      expect(range.first, DateTime(2018, 5));
+      expect(range.last, DateTime(2028, 2, 29));
+    });
+
+    test('2030 年を過ぎても今日が範囲に入る', () {
+      final later = DateTime(2031, 3, 1);
+      expect(calendarRange(const [], later).last.isAfter(later), isTrue);
+    });
+  });
 }

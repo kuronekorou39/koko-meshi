@@ -85,4 +85,56 @@ void main() {
       );
     });
   });
+
+  group('待っている間に状況が変わったら出さない', () {
+    Future<BuildContext> pumpTarget(WidgetTester tester, GlobalKey key) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(null),
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return Scaffold(body: Center(child: Icon(Icons.list, key: key)));
+            },
+          ),
+        ),
+      );
+      return context;
+    }
+
+    testWidgets('待つ間に別のタブへ移っていたら出さない', (tester) async {
+      final key = GlobalKey();
+      final context = await pumpTarget(tester, key);
+      var active = true;
+
+      final shown = showCoachMark(
+        context,
+        targetKey: key,
+        message: '表示を切り替えられます',
+        stillWanted: () => active,
+      );
+      active = false; // 2秒待つ間にマップへ移った
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(await shown, isFalse);
+      expect(find.text('表示を切り替えられます'), findsNothing);
+    });
+
+    testWidgets('そのままなら出す', (tester) async {
+      final key = GlobalKey();
+      final context = await pumpTarget(tester, key);
+
+      showCoachMark(
+        context,
+        targetKey: key,
+        message: '表示を切り替えられます',
+        stillWanted: () => true,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('表示を切り替えられます'), findsOneWidget);
+    });
+  });
 }

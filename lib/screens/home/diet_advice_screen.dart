@@ -58,23 +58,31 @@ class _DietAdviceScreenState extends State<DietAdviceScreen> {
 
   bool get _complete => _isComplete(_period, _start);
 
+  /// いま見ている期間が [period]・[start] のままか。読み込みや生成を待つ
+  /// 間に期間を送られていたら、届いた結果はもう別の期間のもの
+  bool _showing(AdvicePeriod period, DateTime start) =>
+      _period == period && _start == start;
+
   Future<void> _load() async {
+    final period = _period;
+    final start = _start;
     setState(() {
       _loading = true;
       _error = null;
     });
-    final advice = await LocalDatabase.getDietAdvice(_period, _start);
+    final advice = await LocalDatabase.getDietAdvice(period, start);
     final logs = await LocalDatabase.getMealLogs();
     final photos = MealStats.groupPhotos(await LocalDatabase.getAllMealPhotos());
 
-    final end = DietAdvice.endOf(_period, _start);
-    final prevStart = _shifted(_period, _start, -1);
-    if (!mounted) return;
+    final end = DietAdvice.endOf(period, start);
+    final prevStart = _shifted(period, start, -1);
+    // 素早く送ると、前の期間の読み込みがあとから届いて上書きしていた
+    if (!mounted || !_showing(period, start)) return;
     setState(() {
       _advice = advice;
-      _summary = MealStats.forRange(_start, end, logs, photos);
+      _summary = MealStats.forRange(start, end, logs, photos);
       _previous = MealStats.forRange(
-          prevStart, DietAdvice.endOf(_period, prevStart), logs, photos);
+          prevStart, DietAdvice.endOf(period, prevStart), logs, photos);
       _loading = false;
     });
   }
@@ -96,18 +104,24 @@ class _DietAdviceScreenState extends State<DietAdviceScreen> {
   }
 
   Future<void> _generate() async {
+    final period = _period;
+    final start = _start;
     setState(() {
       _generating = true;
       _error = null;
     });
     try {
       final advice = await DietAdviceService.generateForPeriod(
-        period: _period,
-        start: _start,
+        period: period,
+        start: start,
       );
-      if (mounted) setState(() => _advice = advice);
+      // 生成の間に別の期間へ送っていたら出さない(保存はされているので、
+      // その期間に戻れば読み込まれる)
+      if (mounted && _showing(period, start)) {
+        setState(() => _advice = advice);
+      }
     } catch (e) {
-      if (mounted) {
+      if (mounted && _showing(period, start)) {
         setState(() => _error = e is StateError ? e.message : e.toString());
       }
     } finally {

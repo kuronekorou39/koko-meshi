@@ -13,6 +13,7 @@ import 'services/app_settings_service.dart';
 import 'services/device_capability.dart';
 import 'services/legacy_photo_cache.dart';
 import 'services/photo_file_sweep.dart';
+import 'services/backup_service.dart';
 
 /// 同梱フォントは SIL Open Font License 1.1。再配布にあたりライセンス本文を
 /// アプリのライセンス画面(showLicensePage)に出す。
@@ -61,4 +62,6 @@ Future<void> _tidyPhotoFiles() async {
   }
   // 前の版で記録を消したときに残った写真のファイルを片づける
   await PhotoFileSweep.runOnce();
+  // 前に書き出したバックアップのzip(大きい)を消す
+  await BackupService.deleteOldExports();
 }

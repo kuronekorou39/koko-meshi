@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -119,6 +121,15 @@ class BackupTile extends StatelessWidget {
     }
   }
 
+  /// file_picker が選んだファイルを写した一時ファイルを消す
+  static Future<void> _clearPickedCopy() async {
+    try {
+      await FilePicker.platform.clearTemporaryFiles();
+    } catch (e) {
+      debugPrint('[Backup] Failed to clear picked files: $e');
+    }
+  }
+
   Future<void> _import(BuildContext context) async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.any,
@@ -173,6 +184,8 @@ class BackupTile extends StatelessWidget {
     _showBlockingProgress(context, '復元しています…');
     try {
       final result = await BackupService.restore(path);
+      // 選んだzipを file_picker が一時ディレクトリに写したもの(大きい)
+      unawaited(_clearPickedCopy());
       if (context.mounted) Navigator.of(context).pop();
       if (!context.mounted) return;
       onRestored();
@@ -197,6 +210,7 @@ class BackupTile extends StatelessWidget {
         ),
       );
     } catch (e) {
+      unawaited(_clearPickedCopy());
       if (context.mounted) Navigator.of(context).pop();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
