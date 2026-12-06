@@ -44,26 +44,32 @@ class LocationService {
   static Future<String?> getAddress(double latitude, double longitude) async {
     try {
       final placemarks = await placemarkFromCoordinates(latitude, longitude);
-      if (placemarks.isEmpty) return null;
-
-      final p = placemarks.first;
-      // 日本の住所形式で組み立て
-      final parts = <String>[
-        if (p.administrativeArea != null && p.administrativeArea!.isNotEmpty)
-          p.administrativeArea!,
-        if (p.locality != null && p.locality!.isNotEmpty)
-          p.locality!,
-        if (p.subLocality != null && p.subLocality!.isNotEmpty)
-          p.subLocality!,
-        if (p.thoroughfare != null && p.thoroughfare!.isNotEmpty)
-          p.thoroughfare!,
-        if (p.subThoroughfare != null && p.subThoroughfare!.isNotEmpty)
-          p.subThoroughfare!,
-      ];
-
-      return parts.isEmpty ? null : parts.join('');
+      return placemarks.isEmpty
+          ? null
+          : formatJapaneseAddress(placemarks.first);
     } catch (_) {
       return null;
     }
+  }
+
+  /// 住所を日本の書き方(都道府県から番地へ)でつなぐ。何も無ければ null。
+  ///
+  /// iOS は町名を subLocality(「道玄坂」)と thoroughfare(「道玄坂2丁目」)の
+  /// 両方に入れて返すので、そのままつなぐと「道玄坂道玄坂2丁目」になる。
+  /// 次の部分が前の部分で始まっていれば、前の部分を落とす
+  static String? formatJapaneseAddress(Placemark p) {
+    final parts = <String>[];
+    for (final part in [
+      p.administrativeArea,
+      p.locality,
+      p.subLocality,
+      p.thoroughfare,
+      p.subThoroughfare,
+    ]) {
+      if (part == null || part.isEmpty) continue;
+      if (parts.isNotEmpty && part.startsWith(parts.last)) parts.removeLast();
+      parts.add(part);
+    }
+    return parts.isEmpty ? null : parts.join();
   }
 }

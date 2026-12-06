@@ -157,20 +157,8 @@ class _PlaceEditorScreenState extends State<PlaceEditorScreen>
         return;
       }
 
-      final p = placemarks.first;
-      final parts = <String>[
-        if (p.administrativeArea != null && p.administrativeArea!.isNotEmpty)
-          p.administrativeArea!,
-        if (p.locality != null && p.locality!.isNotEmpty) p.locality!,
-        if (p.subLocality != null && p.subLocality!.isNotEmpty) p.subLocality!,
-        if (p.thoroughfare != null && p.thoroughfare!.isNotEmpty)
-          p.thoroughfare!,
-        if (p.subThoroughfare != null && p.subThoroughfare!.isNotEmpty)
-          p.subThoroughfare!,
-      ];
-
       setState(() {
-        _address = parts.isEmpty ? null : parts.join('');
+        _address = LocationService.formatJapaneseAddress(placemarks.first);
         _loadingAddress = false;
       });
     } catch (_) {
