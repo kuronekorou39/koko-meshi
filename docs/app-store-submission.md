@@ -426,7 +426,7 @@ Secrets が無いうちは各ステップが飛ぶだけで、ワークフロー
 - [x] コンテンツ配信権: サードパーティのコンテンツを含む（地図。OmniVerse と同じ答え）
 - [x] 価格: 無料 / 配信地域: 日本だけ（OmniVerse と同じ）
 - [ ] App のプライバシー = 「データを収集しない」（**ウェブで手作業**。回答後に「公開」を押す）
-- [ ] スクリーンショット（iPhone 6.9"。iPhone 専用なので iPad は不要）
-- [ ] 輸出コンプライアンス（`ITSAppUsesNonExemptEncryption=false` 済み。
+- [x] スクリーンショット（iPhone 6.9"。iPhone 専用なので iPad は不要。1.0.1 に7枚を API で上げた）
+- [x] 輸出コンプライアンス（`ITSAppUsesNonExemptEncryption=false` 済み。
       アップロード時に聞かれなくなる）
 - [x] 1.0.1 のビルド 35 を版に紐づける（v1.0.1 のタグで CI が送った）
