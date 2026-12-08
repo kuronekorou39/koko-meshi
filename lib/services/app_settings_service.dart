@@ -51,8 +51,14 @@ enum FunFeature {
 /// 初めての人に一度だけ見せる操作の案内。
 /// 増やしすぎると読まれなくなるので、無いと先へ進めないものだけにする。
 enum CoachTip {
+  /// 初めて開いた人へのあいさつ。何ができるのかと、位置情報の扱いを伝える
+  welcome('coach_tip_welcome_seen'),
+
   /// 記録がまだ無いときに、撮影ボタンを教える
   camera('coach_tip_camera_seen'),
+
+  /// 初めてマップを開いたときに、マイプレイスを教える
+  myPlaces('coach_tip_my_places_seen'),
 
   /// 記録ができたあとに、表示の切り替えを教える
   viewMode('coach_tip_view_mode_seen');
@@ -96,8 +102,7 @@ class AppSettings {
     final names = _prefs?.getStringList(_keyMapLabels);
     if (names == null) return const {};
     return names
-        .map((n) =>
-            MapLabelLayer.values.where((l) => l.name == n).firstOrNull)
+        .map((n) => MapLabelLayer.values.where((l) => l.name == n).firstOrNull)
         .whereType<MapLabelLayer>()
         .toSet();
   }
@@ -171,8 +176,7 @@ class AppSettings {
         .toSet();
   }
 
-  static bool isFunEnabled(FunFeature feature) =>
-      funFeatures.contains(feature);
+  static bool isFunEnabled(FunFeature feature) => funFeatures.contains(feature);
 
   static Future<void> setFunFeature(FunFeature feature, bool enabled) async {
     final next = {...funFeatures};

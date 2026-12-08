@@ -6,6 +6,7 @@
 | `app_icon.png` | 通常アイコン（1024x1024・不透明）。iOSとAndroid 7以下 |
 | `app_icon_foreground.png` | Adaptive Icon の前景（1024x1024・透過） |
 | `preview-background.png` | 背景色候補の比較（`--preview` で生成。gitignore対象） |
+| `../mascot.png` | 初回のあいさつ(lib/screens/home/welcome_dialog.dart)に出すキャラクター。元絵の透明な余白を切り詰め、幅480に縮めたもの。こちらは `assets/` の直下なのでアプリに入る |
 | `preview-scale.png` | 前景の倍率候補の比較（`--preview-scale` で生成。gitignore対象） |
 
 このディレクトリは `pubspec.yaml` の `assets:` に `assets/` としか書いていないため

@@ -13,6 +13,7 @@ import '../../../services/app_settings_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/map_style.dart';
 import '../../../services/places_service.dart';
+import '../../../widgets/coach_mark.dart';
 import '../../../widgets/app_logo.dart';
 import '../../../widgets/map_overlay_button.dart';
 import '../../trace/trace_screen.dart';
@@ -25,6 +26,10 @@ import 'map_markers.dart';
 import 'map_meal_groups.dart';
 import 'map_record_sheet.dart';
 import 'my_places_sheet.dart';
+
+/// 地図を出してから、マイプレイスの案内を出すまで。ピンが並び、地図を
+/// ひととおり眺めてもらってからにする
+const _myPlacesTipDelay = Duration(seconds: 3);
 
 /// 検索前に範囲を示すプレビュー円の既定値。検索条件を変えると追従する
 const double _defaultSearchRadiusMeters = 500;
@@ -89,6 +94,9 @@ class _MapTabState extends ConsumerState<MapTab> {
 
   final _sheetController = DraggableScrollableController();
 
+  /// マイプレイスのボタン。初めて開いたときの案内で囲む相手
+  final _myPlacesKey = GlobalKey();
+
   /// 自分で地図を動かしたか。現在地が遅れて取れたときに連れ戻さないため
   bool _userMovedMap = false;
 
@@ -119,6 +127,22 @@ class _MapTabState extends ConsumerState<MapTab> {
     _sheetController.dispose();
     _mapController?.dispose();
     super.dispose();
+  }
+
+  /// 初めてマップを開いた人に、マイプレイスを一度だけ教える。
+  /// 待っている間に記録の一覧へ戻ったら出さない(次に開いたときに出す)
+  Future<void> _maybeShowMyPlacesTip() async {
+    if (AppSettings.isCoachTipSeen(CoachTip.myPlaces) || !mounted) return;
+    final shown = await showCoachMark(
+      context,
+      targetKey: _myPlacesKey,
+      delay: _myPlacesTipDelay,
+      stillWanted: () => mounted && widget.isActive,
+      message:
+          'マイプレイスに自宅やよく行くお店を登録できます。\n'
+          '近くで食べた記録はそのピンにまとまります。',
+    );
+    if (shown) await AppSettings.markCoachTipSeen(CoachTip.myPlaces);
   }
 
   /// ラベルの表示を切り替えるシート([showMapLayerSheet])
@@ -544,7 +568,7 @@ class _MapTabState extends ConsumerState<MapTab> {
                 _pendingCenter = null;
                 controller.moveCamera(CameraUpdate.newLatLng(pending));
               }
-              _loadMealMarkers();
+              _loadMealMarkers().then((_) => _maybeShowMyPlacesTip());
               // 詳細画面から場所を指定されて開かれた場合。地図が
               // できるまでカメラを動かせないのでここで消化する
               _consumeMapFocus();
@@ -659,6 +683,7 @@ class _MapTabState extends ConsumerState<MapTab> {
             mainAxisSize: MainAxisSize.min,
             children: [
               MapOverlayButton(
+                key: _myPlacesKey,
                 icon: Icons.bookmark_outline,
                 tooltip: 'マイプレイス',
                 onTap: _showPlacesManager,

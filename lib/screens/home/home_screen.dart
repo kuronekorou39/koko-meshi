@@ -22,6 +22,7 @@ import '../capture/camera_screen.dart';
 import 'home_rail.dart';
 import 'timeline/timeline_tab.dart';
 import 'map/map_tab.dart';
+import 'welcome_dialog.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -47,12 +48,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // アプリ起動時、未解析(pending)のまま残っている写真があれば解析を回す
     // (モデルDL前に保存した写真などが「解析中」のまま止まらないように)
     _runBackgroundAi();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showCameraTip());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showFirstRunGuide());
   }
 
-  /// 記録が1件も無い人に、どこから撮るのかを一度だけ教える
-  Future<void> _showCameraTip() async {
-    if (AppSettings.isCoachTipSeen(CoachTip.camera)) return;
+  /// 記録が1件も無い人に一度だけ、あいさつ([showWelcomeDialog])を出してから
+  /// どこから撮るのかを教える
+  Future<void> _showFirstRunGuide() async {
+    const tips = [CoachTip.welcome, CoachTip.camera];
+    if (tips.every(AppSettings.isCoachTipSeen)) return;
     final List<MealLog> mealLogs;
     try {
       mealLogs = await ref.read(mealLogsProvider.future);
@@ -62,16 +65,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!mounted) return;
     // すでに記録がある人(更新や復元で入ってきた人)には要らない
     if (mealLogs.isNotEmpty) {
-      await AppSettings.markCoachTipSeen(CoachTip.camera);
+      for (final tip in tips) {
+        await AppSettings.markCoachTipSeen(tip);
+      }
       return;
     }
+
+    var delay = _firstTipDelay;
+    if (!AppSettings.isCoachTipSeen(CoachTip.welcome)) {
+      // 一覧が出たのを見せてから重ねる
+      await Future<void>.delayed(_welcomeDelay);
+      if (!mounted) return;
+      await showWelcomeDialog(context);
+      await AppSettings.markCoachTipSeen(CoachTip.welcome);
+      if (!mounted) return;
+      // あいさつを読んだあとなので、画面を見直す間は短くてよい
+      delay = _tipAfterWelcomeDelay;
+    }
+    if (AppSettings.isCoachTipSeen(CoachTip.camera)) return;
     final shown = await showCoachMark(
       context,
       targetKey: _cameraKey,
-      message: 'ここから撮影してね！\n食事を撮るだけで、記録が残ります。',
+      delay: delay,
+      message: 'ここから撮影してね！\n食事を撮るだけで記録が残ります。',
     );
     if (shown) await AppSettings.markCoachTipSeen(CoachTip.camera);
   }
+
+  /// 起動してから、あいさつを出すまで
+  static const _welcomeDelay = Duration(milliseconds: 600);
+
+  /// 起動してから撮影ボタンの案内を出すまで(あいさつを出さないとき)
+  static const _firstTipDelay = Duration(seconds: 2);
+
+  /// あいさつを閉じてから撮影ボタンの案内を出すまで
+  static const _tipAfterWelcomeDelay = Duration(seconds: 1);
 
   @override
   Widget build(BuildContext context) {
