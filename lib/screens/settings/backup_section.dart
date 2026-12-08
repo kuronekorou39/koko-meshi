@@ -6,59 +6,39 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../services/backup_service.dart';
 import '../../services/storage_stats.dart';
-import 'settings_widgets.dart';
 
-/// バックアップの升。作成(zipに書き出して共有)と、復元(zipにしか無い
-/// 記録を追加)
-class BackupTile extends StatelessWidget {
-  const BackupTile({super.key, required this.stats, required this.onRestored});
+/// バックアップの欄(詳細設定の中)。作成(zipに書き出して共有)と、
+/// 復元(zipにしか無い記録を追加)
+class BackupSection extends StatelessWidget {
+  const BackupSection({
+    super.key,
+    required this.stats,
+    required this.onRestored,
+  });
 
   /// 溜まっている記録の量。作成する前に、ファイルのおよその大きさを伝える
   final StorageStats? stats;
 
   /// 復元が終わったとき(一覧や地図は書き込みの知らせで読み直されるが、
-  /// 設定画面の欄は呼んだ側で読み直す)
+  /// 記録の量の欄は呼んだ側で読み直す)
   final VoidCallback onRestored;
-
-  /// 中身を崩さずに組める最小の大きさ
-  static const _minContentSize = Size(220, 116);
 
   @override
   Widget build(BuildContext context) {
-    return BentoTile(
-      minContentSize: _minContentSize,
+    return Card(
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              BentoTileIcon(Icons.inventory_2_outlined),
-              SizedBox(width: 8),
-              Expanded(child: BentoTileLabel('バックアップ')),
-            ],
+          ListTile(
+            leading: const Icon(Icons.save_alt_outlined),
+            title: const Text('バックアップを作成'),
+            onTap: () => _export(context),
           ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => _export(context),
-                    icon: const Icon(Icons.save_alt_outlined, size: 18),
-                    label: const Text('作成'),
-                  ),
-                ),
-                const SizedBox(width: BentoTile.gap),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _import(context),
-                    icon: const Icon(Icons.restore_outlined, size: 18),
-                    label: const Text('復元'),
-                  ),
-                ),
-              ],
-            ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.restore_outlined),
+            title: const Text('バックアップから復元'),
+            onTap: () => _import(context),
           ),
         ],
       ),

@@ -1,25 +1,27 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../providers/app_settings_providers.dart';
 import '../../services/app_settings_service.dart';
 import '../../services/gemma_download_manager.dart';
 import '../../services/gemma_ondevice_service.dart';
 import '../../services/storage_stats.dart';
 import '../../theme/app_theme.dart';
 import 'ai_tile.dart';
-import 'backup_tile.dart';
 import 'advanced_settings_screen.dart';
+import 'jubako.dart';
 import 'saved_places_tile.dart';
 import 'settings_footer.dart';
 import 'settings_widgets.dart';
 
 /// 設定。弁当箱のように升を詰めた1画面で、縦でも横でも送らずに全部が見える。
+/// 箱は漆塗りの重箱にして、仕切りのバランと箸を添える([Jubako])。
 ///
 /// 升の大きさが大事さを表す(いちばん大きい升がAI)。見出しや説明は置かず、
 /// 項目の名前で分かることは書かない。説明が要るのは実行する直前
-/// (バックアップの中身、ダウンロードの大きさ)なので、そこで伝える。
+/// (ダウンロードの大きさなど)なので、そこで伝える。
+/// めったに触らないもの(バックアップ・フォント・このアプリについて)は
+/// 詳細設定の中にしまう。
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -32,7 +34,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const double _maxPortraitWidth = 560;
   static const double _maxLandscapeWidth = 960;
 
-  /// 溜まっている記録の量。記録の量の升と、バックアップの作成の前に出す
+  /// 溜まっている記録の量。記録の量の升に出す
   StorageStats? _stats;
 
   /// カメラロールに保存する写真へ位置情報を埋め込むか
@@ -83,6 +85,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Column(
                     children: [
                       Expanded(child: _buildBento(landscape: landscape)),
+                      const SizedBox(height: 6),
+                      const Chopsticks(),
                       const SettingsFooter(),
                     ],
                   ),
@@ -95,11 +99,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  /// 弁当箱。縦向きは上にAIと記録・場所、下に小さい升とバックアップ。
+  /// 弁当箱。縦向きは上にAIと記録・場所、下に小さい升。
   /// 横向きは同じ升を左から右へ並べ直す。
   Widget _buildBento({required bool landscape}) {
-    final scheme = Theme.of(context).colorScheme;
-    final tokens = KokoTokens.of(context);
     const gapW = SizedBox(width: BentoTile.gap);
     const gapH = SizedBox(height: BentoTile.gap);
 
@@ -123,29 +125,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ],
     );
 
-    // 復元したら、記録の量を数え直す(場所の升は書き込みの知らせで読み直される)
-    final backup = BackupTile(stats: _stats, onRestored: _loadStats);
-
     final Widget box;
     if (landscape) {
       box = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Expanded(flex: 3, child: AiTile()),
-          gapW,
+          _baran,
           Expanded(flex: 2, child: side),
           gapW,
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: small),
-                gapH,
-                Expanded(child: backup),
-              ],
-            ),
-          ),
+          Expanded(flex: 3, child: small),
         ],
       );
     } else {
@@ -158,29 +147,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Expanded(flex: 3, child: AiTile()),
-                gapW,
+                _baran,
                 Expanded(flex: 2, child: side),
               ],
             ),
           ),
           gapH,
           Expanded(flex: 2, child: small),
-          gapH,
-          Expanded(flex: 2, child: backup),
         ],
       );
     }
 
-    // 箱の縁
-    return Container(
-      padding: const EdgeInsets.all(BentoTile.gap),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: tokens.hairline, width: 1.2),
-      ),
-      child: box,
-    );
+    return Jubako(padding: BentoTile.gap, child: box);
+  }
+
+  /// AIの升と右の列の間の仕切り。ここだけをバランにする
+  static const _baran = Padding(
+    padding: EdgeInsets.symmetric(horizontal: 2),
+    child: Baran(),
+  );
+
+  /// 詳細設定を開く。中で復元したかもしれないので、戻ったら記録の量を
+  /// 数え直す(場所の升は書き込みの知らせで読み直される)
+  Future<void> _openAdvanced() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const AdvancedSettingsScreen()));
+    if (mounted) _loadStats();
   }
 
   /// 小さい升(詳細設定・位置情報)
@@ -191,9 +184,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // めったに変えないもの(フォントなど)は、升を分けずにここへまとめる
       BentoTile(
         minContentSize: BentoTile.smallMinSize,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const AdvancedSettingsScreen()),
-        ),
+        onTap: _openAdvanced,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -201,7 +192,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const Spacer(),
             const BentoTileLabel('詳細設定'),
             Text(
-              'フォント: ${ref.watch(appFontProvider).label}',
+              'バックアップなど',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
@@ -230,6 +221,8 @@ class _StatsTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = KokoTokens.of(context);
+    // 地を塗らないので、字は重箱の朱塗りにじかに乗る
+    final jubako = JubakoColors.of(context);
     final stats = this.stats;
     final fmt = NumberFormat('#,###');
     const noValue = '—';
@@ -238,7 +231,10 @@ class _StatsTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Text(label, style: TextStyle(fontSize: 11.5, color: tokens.textMuted)),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11.5, color: jubako.onInteriorMuted),
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -246,13 +242,18 @@ class _StatsTile extends StatelessWidget {
             textAlign: TextAlign.end,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: tokens.numeral.copyWith(fontSize: 17),
+            style: tokens.numeral.copyWith(
+              fontSize: 17,
+              color: jubako.onInterior,
+            ),
           ),
         ),
       ],
     );
 
-    return BentoTile(
+    // 押しても何も起きないので、枠線だけにしてボタンに見せない
+    return BentoTile.outlined(
+      borderColor: jubako.onInteriorLine,
       minContentSize: const Size(132, 112),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,

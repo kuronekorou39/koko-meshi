@@ -66,10 +66,10 @@ void main() {
       // 画面そのものは送れない
       expect(find.byType(Scrollable), findsNothing);
 
-      // AI・記録・場所・詳細設定・位置情報・バックアップ。
+      // AI・記録・場所・詳細設定・位置情報。バックアップは詳細設定の中。
       // 試作の機能(軌跡の再生)はデバッグの中なので升は無い
       final tiles = find.byType(BentoTile);
-      expect(tiles, findsNWidgets(6));
+      expect(tiles, findsNWidgets(5));
       expect(find.text('詳細設定'), findsOneWidget);
       expect(find.text('軌跡の再生'), findsNothing);
       final screen = Offset.zero & entry.value;
@@ -79,25 +79,25 @@ void main() {
         expect(screen.contains(rect.topLeft), isTrue);
         expect(screen.contains(rect.bottomRight), isTrue);
       }
-      expect(find.text('バックアップ'), findsOneWidget);
       expect(find.text('ココメシ v0.0.0'), findsOneWidget);
-      // ストアの審査で、アプリの中から辿れることを求められる
-      expect(find.text('このアプリについて'), findsOneWidget);
     });
   }
 
-  testWidgets('このアプリについてから、プライバシーポリシーとライセンスへ行ける', (tester) async {
+  testWidgets('詳細設定から、バックアップとプライバシーポリシーとライセンスへ行ける', (tester) async {
     await pumpSettings(tester, const Size(390, 800));
 
-    await tester.tap(find.text('このアプリについて'));
+    await tester.tap(find.text('詳細設定'));
     await tester.pumpAndSettle();
+    expect(find.text('バックアップを作成'), findsOneWidget);
+    expect(find.text('バックアップから復元'), findsOneWidget);
+    // ストアの審査で、アプリの中から辿れることを求められる
     expect(find.text('プライバシーポリシー'), findsOneWidget);
 
     await tester.tap(find.text('ライセンス'));
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
   });
-  testWidgets('保存した場所の升は件数を出し、押すと一覧を開く', (tester) async {
+  testWidgets('保存場所の升は件数を出し、押すと一覧を開く', (tester) async {
     final at = DateTime(2026, 7, 1);
     await pumpSettings(
       tester,
@@ -124,7 +124,7 @@ void main() {
 
     expect(find.text('2'), findsOneWidget);
 
-    await tester.tap(find.text('保存した場所'));
+    await tester.tap(find.text('保存場所'));
     await tester.pumpAndSettle();
     expect(find.text('自宅'), findsOneWidget);
     expect(find.text('会社'), findsOneWidget);

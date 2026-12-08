@@ -7,7 +7,7 @@ import '../../providers/meal_providers.dart';
 import '../../theme/app_theme.dart';
 import 'settings_widgets.dart';
 
-/// 保存した場所の升。件数を出し、押すと一覧を開く
+/// 保存場所(マイプレイス)の升。件数を出し、押すと一覧を開く
 class SavedPlacesTile extends ConsumerWidget {
   const SavedPlacesTile({super.key});
 
@@ -34,7 +34,7 @@ class SavedPlacesTile extends ConsumerWidget {
             ],
           ),
           const Spacer(),
-          const BentoTileLabel('保存した場所'),
+          const BentoTileLabel('保存場所'),
         ],
       ),
     );

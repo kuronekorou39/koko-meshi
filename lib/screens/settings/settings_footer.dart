@@ -5,14 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../config/constants.dart';
 import '../../providers/app_settings_providers.dart';
 import '../../providers/update_providers.dart';
 import '../../services/app_settings_service.dart';
 import '../../theme/app_theme.dart';
 import 'debug_settings_screen.dart';
 
-/// 箱の外の1行(バージョン・更新・このアプリについて)
+/// 箱の外の1行(バージョン・更新)。このアプリについては詳細設定の中
 class SettingsFooter extends ConsumerStatefulWidget {
   const SettingsFooter({super.key});
 
@@ -87,49 +86,6 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
     if (mounted) setState(() {});
   }
 
-  /// プライバシーポリシーとライセンスの入口。ポリシーはストアの審査で
-  /// アプリの中から辿れることを求められる。ライセンスには同梱フォントの
-  /// OFL も出る(main で登録している)
-  void _showAbout() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${AppConstants.appName} v$_appVersion'),
-        contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined),
-              title: const Text('プライバシーポリシー'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => launchUrl(
-                Uri.parse(AppConstants.privacyPolicyUrl),
-                mode: LaunchMode.externalApplication,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.description_outlined),
-              title: const Text('ライセンス'),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: AppConstants.appName,
-                applicationVersion: 'v$_appVersion',
-                applicationLegalese: '© rou39',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('閉じる'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = KokoTokens.of(context);
@@ -174,11 +130,6 @@ class _SettingsFooterState extends ConsumerState<SettingsFooter> {
               onPressed: checking ? null : _checkUpdateNow,
               child: Text(checking ? '確認中…' : '更新を確認'),
             ),
-          TextButton(
-            style: linkStyle,
-            onPressed: _showAbout,
-            child: const Text('このアプリについて'),
-          ),
           if (debugModeAvailable && AppSettings.debugMode)
             TextButton(
               style: linkStyle,
