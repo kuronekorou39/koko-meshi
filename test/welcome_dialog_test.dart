@@ -27,12 +27,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('位置情報の扱いを伝え、はじめるで閉じる', (tester) async {
+  testWidgets('記録が送られないことを伝え、はじめるで閉じる', (tester) async {
     await open(tester, const Size(390, 800));
 
     expect(find.text('ダウンロードありがとう'), findsOneWidget);
-    expect(find.text('位置情報はこのスマホの中だけ'), findsOneWidget);
-    expect(find.text('位置情報がオフでも使えます'), findsOneWidget);
+    expect(find.text('記録はこのスマホの中だけ'), findsOneWidget);
 
     // 外を押しても閉じない(読まずに消えないように)
     await tester.tapAt(const Offset(5, 5));

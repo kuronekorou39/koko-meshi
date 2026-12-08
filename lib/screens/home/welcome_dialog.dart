@@ -4,10 +4,9 @@ import '../../theme/app_theme.dart';
 
 /// 初めて開いた人に一度だけ出すあいさつ。
 ///
-/// 写真と撮った場所が一緒に残って地図に並ぶこと、位置情報は端末の外の
-/// 開発者には渡らないこと、位置情報を切っていても記録には使えることを伝える。
-/// 位置情報の許可を求めるのはこのあと(撮影かマップを開いたとき)なので、
-/// 先に読んでもらえる。
+/// 何ができるのか(撮った食事が地図に並ぶ)と、記録が開発者に送られない
+/// ことだけを短く伝える。位置情報の扱いは、このあと出す撮影ボタンの案内で
+/// 伝える(撮るときに使うものなので、そこで読んだほうが結びつく)。
 Future<void> showWelcomeDialog(BuildContext context) => showDialog<void>(
   context: context,
   // 読まずに外を押して消えないように、ボタンでだけ閉じる
@@ -24,7 +23,6 @@ class _WelcomeDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final tokens = KokoTokens.of(context);
 
     return Dialog(
@@ -46,44 +44,24 @@ class _WelcomeDialog extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(
-                '撮った写真は撮った場所と一緒に記録されます。'
-                '食べた場所はマップにピンで並びます。',
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.7,
-                  color: scheme.onSurface,
-                ),
+                '撮った食事がマップに並びます',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: tokens.textMuted),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               const _HowItWorks(),
               const SizedBox(height: 20),
               const _Point(
                 icon: Icons.lock_outline,
-                title: '位置情報はこのスマホの中だけ',
-                body:
-                    '記録した場所は端末の中にだけ保存されます。'
-                    '開発者に送られることはありません。',
+                title: '記録はこのスマホの中だけ',
+                body: '記録も写真も開発者には送られません',
               ),
-              const SizedBox(height: 14),
-              const _Point(
-                icon: Icons.location_off_outlined,
-                title: '位置情報がオフでも使えます',
-                body:
-                    '地図に出ないだけで記録はそのまま残ります。'
-                    'メシログとして使えます。',
-              ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('はじめる'),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '位置情報の許可はこのあと必要なときに尋ねます',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: tokens.textFaint),
               ),
             ],
           ),

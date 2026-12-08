@@ -87,7 +87,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context,
       targetKey: _cameraKey,
       delay: delay,
-      message: 'ここから撮影してね！\n食事を撮るだけで記録が残ります。',
+      // 位置情報の扱いはあいさつではなくここで伝える(撮るときに使うので)
+      message: 'ここから撮影！\n撮った場所も一緒に記録します\n位置情報がオフでも使えます',
     );
     if (shown) await AppSettings.markCoachTipSeen(CoachTip.camera);
   }
