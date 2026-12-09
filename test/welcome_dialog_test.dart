@@ -27,7 +27,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('記録が送られないことを伝え、はじめるで閉じる', (tester) async {
+  testWidgets('記録が外部に送られないことを伝え、はじめるで閉じる', (tester) async {
     await open(tester, const Size(390, 800));
 
     expect(find.text('ダウンロードありがとう'), findsOneWidget);
@@ -41,6 +41,35 @@ void main() {
     await tester.tap(find.text('はじめる'));
     await tester.pumpAndSettle();
     expect(find.text('ダウンロードありがとう'), findsNothing);
+  });
+
+  testWidgets('動きを減らす設定なら開いた瞬間から全部出ている', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(null),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWelcomeDialog(context),
+              child: const Text('開く'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('開く'));
+    await tester.pump();
+    await tester.pump();
+
+    final button = find.text('はじめる');
+    final fade = tester.widget<FadeTransition>(
+      find.ancestor(of: button, matching: find.byType(FadeTransition)).first,
+    );
+    expect(fade.opacity.value, 1);
   });
 
   testWidgets('小さい電話の横向きでもはみ出さずに閉じられる', (tester) async {
