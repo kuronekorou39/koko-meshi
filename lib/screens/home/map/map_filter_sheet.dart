@@ -48,7 +48,6 @@ class _MapFilterSheetState extends State<_MapFilterSheet> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      locale: const Locale('ja'),
     );
     if (range == null || !mounted) return;
     setState(
