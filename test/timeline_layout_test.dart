@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:koko_meshi/models/meal_log.dart';
 import 'package:koko_meshi/models/meal_type.dart';
+import 'package:koko_meshi/providers/app_settings_providers.dart';
 import 'package:koko_meshi/providers/meal_providers.dart';
 import 'package:koko_meshi/screens/home/home_rail.dart';
 import 'package:koko_meshi/screens/home/timeline/timeline_tab.dart';
@@ -51,6 +52,7 @@ void main() {
     WidgetTester tester,
     Size size, {
     required bool landscape,
+    bool? adviceButton,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -61,6 +63,7 @@ void main() {
         overrides: [
           mealLogsProvider.overrideWith(() => _FixedMealLogs(logs)),
           mealPhotosByLogProvider.overrideWith((ref) async => {}),
+          adviceButtonProvider.overrideWith((ref) => adviceButton),
         ],
         child: MaterialApp(
           theme: AppTheme.light(null),
@@ -125,5 +128,46 @@ void main() {
       greaterThan(tester.getTopRight(find.byType(TableCalendar<MealLog>)).dx),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  Future<void> openCalendar(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('リスト表示'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('グリッド表示'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('電話の横向きでもカレンダーが1か月まるごと画面に収まる', (tester) async {
+    // iPhone の横向きくらい
+    await pumpTimeline(tester, const Size(844, 390), landscape: true);
+    await openCalendar(tester);
+
+    final calendar = find.byType(TableCalendar<MealLog>);
+    expect(tester.getBottomLeft(calendar).dy, lessThanOrEqualTo(390));
+    // 月の合計はカレンダーの上に積まず、右の列に回す
+    expect(
+      tester.getTopLeft(find.text('カロリー')).dx,
+      greaterThan(tester.getTopRight(calendar).dx),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('分析ボタンは記録がそろうまで出さない', (tester) async {
+    // 記録は2日分しかない
+    await pumpTimeline(tester, const Size(400, 800), landscape: false);
+    await openCalendar(tester);
+    expect(find.text('分析'), findsNothing);
+    expect(find.textContaining('月の合計'), findsNothing);
+  });
+
+  testWidgets('詳細設定で分析ボタンをオンにすれば記録が少なくても出る', (tester) async {
+    await pumpTimeline(
+      tester,
+      const Size(400, 800),
+      landscape: false,
+      adviceButton: true,
+    );
+    await openCalendar(tester);
+    expect(find.text('分析'), findsOneWidget);
   });
 }

@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../models/meal_log.dart';
 import '../../../models/meal_photo.dart';
+import '../../../providers/app_settings_providers.dart';
 import '../../../providers/meal_providers.dart';
+import '../../../services/advice_button_rule.dart';
 import '../../../services/app_settings_service.dart';
 import '../../../services/photo_service.dart';
 import '../../../widgets/app_logo.dart';
@@ -198,6 +200,10 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
                             focusedDay: _focusedDay,
                             selectedDay: _selectedDay,
                             metric: _calendarMetric,
+                            showAdvice: showAdviceButton(
+                              ref.watch(adviceButtonProvider),
+                              mealLogs,
+                            ),
                             onDaySelected: (selected, focused) => setState(() {
                               _selectedDay = selected;
                               _focusedDay = focused;

@@ -225,6 +225,22 @@ class AppSettings {
     await _prefs?.setBool(_keyExportGpsOffHintShown, true);
   }
 
+  // --- 食事の分析ボタン ---
+  static const _keyAdviceButton = 'advice_button';
+
+  /// カレンダーに「分析」ボタンを出すか。詳細設定で決める。
+  /// null は自動(記録がそろうまでは出さない。[showAdviceButton])
+  static bool? get adviceButton => _prefs?.getBool(_keyAdviceButton);
+
+  /// null を渡すと自動に戻す
+  static Future<void> setAdviceButton(bool? shown) async {
+    if (shown == null) {
+      await _prefs?.remove(_keyAdviceButton);
+    } else {
+      await _prefs?.setBool(_keyAdviceButton, shown);
+    }
+  }
+
   // --- 本文フォント ---
   static const _keyFont = 'app_font';
 

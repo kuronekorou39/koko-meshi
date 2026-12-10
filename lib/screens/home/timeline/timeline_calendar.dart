@@ -10,8 +10,11 @@ import 'period_summary_card.dart';
 import 'timeline_layout.dart';
 import 'timeline_widgets.dart';
 
-/// カレンダー表示。上に表示中の月の合計、下(横長の画面では右)に選んだ日の
-/// 記録を並べる。
+/// カレンダー表示。上に表示中の月の合計、下に選んだ日の記録を並べる。
+///
+/// 横長の画面では左にカレンダーだけを置き、高さに合わせて行を縮めて
+/// 1か月を丸ごと収める(合計まで積むと電話の横向きでは下が切れる)。
+/// 合計と選んだ日の記録は右に回す。
 ///
 /// 選んだ日・表示中の月・日付セルに出す値は一覧のタブが持つ。表示を
 /// 切り替えて戻ってきても、同じ月の同じ日のままにするため。
@@ -23,6 +26,7 @@ class TimelineCalendar extends StatelessWidget {
     required this.focusedDay,
     required this.selectedDay,
     required this.metric,
+    required this.showAdvice,
     required this.onDaySelected,
     required this.onPageChanged,
     required this.onMetricChanged,
@@ -36,6 +40,9 @@ class TimelineCalendar extends StatelessWidget {
   final DateTime? selectedDay;
   final CalendarMetric metric;
 
+  /// 合計の右上に「分析」ボタンを出すか
+  final bool showAdvice;
+
   final void Function(DateTime selected, DateTime focused) onDaySelected;
 
   /// 月を送ったとき(上の月の合計も切り替わる)
@@ -44,6 +51,10 @@ class TimelineCalendar extends StatelessWidget {
   final ValueChanged<CalendarMetric> onMetricChanged;
 
   static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+
+  /// 横長の画面で、行を縮めて1か月を収めるのに要る高さ。これより低いと
+  /// 日付と下の印が重なる
+  static const double _minFillHeight = 300;
 
   @override
   Widget build(BuildContext context) {
@@ -64,9 +75,8 @@ class TimelineCalendar extends StatelessWidget {
       metric: metric,
       onMetricChanged: onMetricChanged,
       adviceDay: selectedDay ?? focusedDay,
+      showAdvice: showAdvice,
     );
-
-    final calendar = _buildCalendar(context, grouped, summary);
 
     // 選択した日の食事一覧。カレンダーの脇や下は狭いので、1件でも
     // 列に並べて写真を大きく見せる
@@ -91,23 +101,36 @@ class TimelineCalendar extends StatelessWidget {
       builder: (context, constraints) {
         // 横長の画面では縦に積むと一覧の高さが残らないので、左右に分ける
         if (constraints.maxWidth > constraints.maxHeight) {
+          // 縮めても日付と印が収まらないほど低いときは、縮めずに送れるようにする
+          final fits = constraints.maxHeight >= _minFillHeight;
+          final calendar = _buildCalendar(
+            context,
+            grouped,
+            summary,
+            fillHeight: fits,
+          );
           return Row(
             children: [
               SizedBox(
                 width: (constraints.maxWidth * 0.5).clamp(0.0, 420.0),
-                child: SingleChildScrollView(
-                  child: Column(children: [summaryCard, calendar]),
-                ),
+                child: fits ? calendar : SingleChildScrollView(child: calendar),
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: dayList),
+              Expanded(
+                child: Column(
+                  children: [
+                    summaryCard,
+                    Expanded(child: dayList),
+                  ],
+                ),
+              ),
             ],
           );
         }
         return Column(
           children: [
             summaryCard,
-            calendar,
+            _buildCalendar(context, grouped, summary),
             const Divider(height: 1),
             Expanded(child: dayList),
           ],
@@ -119,8 +142,9 @@ class TimelineCalendar extends StatelessWidget {
   Widget _buildCalendar(
     BuildContext context,
     Map<DateTime, List<MealLog>> grouped,
-    PeriodSummary summary,
-  ) {
+    PeriodSummary summary, {
+    bool fillHeight = false,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = KokoTokens.of(context);
 
@@ -195,6 +219,8 @@ class TimelineCalendar extends StatelessWidget {
         leftChevronIcon: Icon(Icons.chevron_left, color: tokens.textMuted),
         rightChevronIcon: Icon(Icons.chevron_right, color: tokens.textMuted),
       ),
+      // 渡された高さいっぱいに行を広げる(縮める)
+      shouldFillViewport: fillHeight,
       calendarFormat: CalendarFormat.month,
       availableCalendarFormats: const {CalendarFormat.month: '月'},
     );

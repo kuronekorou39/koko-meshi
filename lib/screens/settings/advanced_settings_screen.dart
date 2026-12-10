@@ -5,13 +5,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/constants.dart';
 import '../../providers/app_settings_providers.dart';
+import '../../providers/meal_providers.dart';
+import '../../services/advice_button_rule.dart';
+import '../../services/app_settings_service.dart';
 import '../../services/storage_stats.dart';
 import '../../theme/app_theme.dart';
 import 'backup_section.dart';
 import 'font_settings_screen.dart';
 
 /// 詳細設定。めったに触らない項目を、設定の升を増やさずにここへまとめる
-/// (バックアップ・フォント・このアプリについて)
+/// (バックアップ・フォント・分析ボタン・このアプリについて)
 class AdvancedSettingsScreen extends ConsumerStatefulWidget {
   const AdvancedSettingsScreen({super.key});
 
@@ -71,6 +74,8 @@ class _AdvancedSettingsScreenState
               ),
             ),
           ),
+          const _SectionLabel('分析'),
+          const _AdviceButtonCard(),
           const _SectionLabel('このアプリについて'),
           // プライバシーポリシーはストアの審査でアプリの中から辿れることを
           // 求められる。ライセンスには同梱フォントの OFL も出る(main で登録)
@@ -102,6 +107,53 @@ class _AdvancedSettingsScreenState
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// カレンダーの「分析」ボタンを出すか。
+///
+/// 決めていない間は自動で、記録がそろうとオンに変わる。スイッチを触ったら
+/// その値に固定し、「自動に戻す」で自動へ戻せる。
+class _AdviceButtonCard extends ConsumerWidget {
+  const _AdviceButtonCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final setting = ref.watch(adviceButtonProvider);
+    final logs = ref.watch(mealLogsProvider).valueOrNull ?? const [];
+    final shown = showAdviceButton(setting, logs);
+
+    Future<void> set(bool? value) async {
+      await AppSettings.setAdviceButton(value);
+      ref.read(adviceButtonProvider.notifier).state = value;
+    }
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('分析ボタンを出す'),
+            subtitle: Text(
+              setting == null
+                  ? '記録が$adviceUnlockDays日分そろうと自動でオンになります'
+                  : 'カレンダーの合計の右上に出ます',
+            ),
+            value: shown,
+            onChanged: set,
+          ),
+          if (setting != null) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.autorenew),
+              title: const Text('自動に戻す'),
+              onTap: () => set(null),
+            ),
+          ],
         ],
       ),
     );

@@ -10,6 +10,11 @@ import '../services/app_settings_service.dart';
 /// 永続化は [AppSettings.setFont] が担当し、この Provider は表示用の現在値を持つ。
 final appFontProvider = StateProvider<AppFont>((ref) => AppSettings.font);
 
+/// カレンダーの「分析」ボタンを出すか。null は自動。詳細設定で切り替えると
+/// カレンダーにすぐ反映される。永続化は [AppSettings.setAdviceButton] が担当する。
+final adviceButtonProvider =
+    StateProvider<bool?>((ref) => AppSettings.adviceButton);
+
 /// 有効にしている試作の機能。デバッグの画面で切り替えると、置き場所
 /// (マップなど)にすぐ反映される。永続化は [AppSettings.setFunFeature] が担当する。
 final funFeaturesProvider =

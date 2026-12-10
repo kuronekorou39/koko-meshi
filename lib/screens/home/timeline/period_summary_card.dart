@@ -15,8 +15,11 @@ enum CalendarMetric { none, calories, price }
 ///
 /// 記録が無い月でも集計中でも**高さを変えない**。ここが伸縮すると下の
 /// カレンダーが上下にずれ、月を送るたびに日付の位置が動いてしまう。
-/// 高さを数値で固定するのではなく、常に同じ構造(2セル+補足1行+ボタン)を
+/// 高さを数値で固定するのではなく、常に同じ構造(2セル+補足1行)を
 /// 組んで値だけを差し替える。こうすると文字サイズの設定にも追従する。
+///
+/// 「分析」ボタンは右上に重ねるだけにして、出し入れで高さを変えない。
+/// どの月かはすぐ下のカレンダーの見出しで分かるので、ここには書かない。
 class PeriodSummaryCard extends StatelessWidget {
   const PeriodSummaryCard({
     super.key,
@@ -24,6 +27,7 @@ class PeriodSummaryCard extends StatelessWidget {
     required this.metric,
     required this.onMetricChanged,
     required this.adviceDay,
+    required this.showAdvice,
   });
 
   final PeriodSummary summary;
@@ -33,8 +37,11 @@ class PeriodSummaryCard extends StatelessWidget {
 
   final ValueChanged<CalendarMetric> onMetricChanged;
 
-  /// 食事のアドバイスを開いたときに見せる日
+  /// 分析を開いたときに見せる日
   final DateTime adviceDay;
+
+  /// 右上に「分析」ボタンを出すか([showAdviceButton])
+  final bool showAdvice;
 
   @override
   Widget build(BuildContext context) {
@@ -48,63 +55,66 @@ class PeriodSummaryCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
       child: Card(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${s.start.month}月の合計', style: tokens.sectionLabel),
-              const SizedBox(height: 10),
-              IntrinsicHeight(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _cell(
-                        context,
-                        label: 'カロリー',
-                        value: hasData
-                            ? '${fmt.format(s.totalCalories)} kcal'
-                            : noValue,
-                        cellMetric: CalendarMetric.calories,
-                        enabled: hasData,
-                      ),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IntrinsicHeight(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _cell(
+                            context,
+                            label: 'カロリー',
+                            value: hasData
+                                ? '${fmt.format(s.totalCalories)} kcal'
+                                : noValue,
+                            cellMetric: CalendarMetric.calories,
+                            enabled: hasData,
+                          ),
+                        ),
+                        VerticalDivider(
+                          width: 12,
+                          thickness: 0.8,
+                          color: tokens.hairline,
+                        ),
+                        Expanded(
+                          child: _cell(
+                            context,
+                            label: '金額',
+                            value: hasData
+                                ? '¥${fmt.format(s.totalPrice)}'
+                                : noValue,
+                            cellMetric: CalendarMetric.price,
+                            enabled: hasData,
+                          ),
+                        ),
+                      ],
                     ),
-                    VerticalDivider(
-                      width: 12,
-                      thickness: 0.8,
-                      color: tokens.hairline,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    hasData ? _footerOf(s, fmt) : 'この月の記録はありません',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: hasData ? tokens.textMuted : tokens.textFaint,
                     ),
-                    Expanded(
-                      child: _cell(
-                        context,
-                        label: '金額',
-                        value: hasData
-                            ? '¥${fmt.format(s.totalPrice)}'
-                            : noValue,
-                        cellMetric: CalendarMetric.price,
-                        enabled: hasData,
-                      ),
-                    ),
-                  ],
-                ),
+                    // 2行に折り返すと枠の高さが変わってしまうので1行に収める
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                hasData ? _footerOf(s, fmt) : 'この月の記録はありません',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: hasData ? tokens.textMuted : tokens.textFaint,
-                ),
-                // 2行に折り返すと枠の高さが変わってしまうので1行に収める
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  // 記録が無い月は助言のもとが無いので押せなくする。
-                  // ボタン自体は残す(消すと枠の高さが変わる)
+            ),
+            if (showAdvice)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: _AdviceButton(
+                  // 記録が無い月は分析のもとが無いので押せなくする
                   onPressed: hasData
                       ? () => Navigator.of(context).push(
                           MaterialPageRoute(
@@ -113,20 +123,9 @@ class PeriodSummaryCard extends StatelessWidget {
                           ),
                         )
                       : null,
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                  label: const Text('食事のアドバイス'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(0, 36),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -202,4 +201,25 @@ class PeriodSummaryCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 右上の控えめな「分析」ボタン
+class _AdviceButton extends StatelessWidget {
+  const _AdviceButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: onPressed,
+    icon: const Icon(Icons.auto_awesome_outlined, size: 14),
+    label: const Text('分析'),
+    style: TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      minimumSize: const Size(0, 30),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+    ),
+  );
 }
