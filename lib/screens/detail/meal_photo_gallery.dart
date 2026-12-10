@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/meal_photo.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cached_photo_image.dart';
+import 'photo_saver.dart';
 import 'photo_viewer_screen.dart';
 
 /// 写真セクション: 選んだ写真を大きく出し、2枚以上ならサムネイルを並べる。
@@ -24,6 +25,9 @@ class MealPhotoGallery extends StatelessWidget {
 
   /// 大きい写真の編集ボタンを押したとき
   final ValueChanged<MealPhoto> onEdit;
+
+  /// 写真の上に重ねるボタンや枚数の下地
+  static final _buttonBackground = Colors.black.withValues(alpha: 0.55);
 
   @override
   Widget build(BuildContext context) {
@@ -78,21 +82,35 @@ class MealPhotoGallery extends StatelessWidget {
                   fullQuality: true,
                 ),
               ),
-              // 編集ボタン
+              // 保存と編集のボタン。保存はビューアを開かずにここからもできる
               Positioned(
                 right: 12,
                 bottom: 12,
-                child: Material(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => onEdit(selectedPhoto),
-                    child: const Padding(
-                      padding: EdgeInsets.all(10),
-                      child: Icon(Icons.tune, color: Colors.white, size: 18),
+                child: Row(
+                  children: [
+                    SavePhotoButton(
+                      key: ValueKey(selectedPhoto.id),
+                      photo: selectedPhoto,
+                      background: _buttonBackground,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: _buttonBackground,
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => onEdit(selectedPhoto),
+                        child: const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: Icon(
+                            Icons.tune,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               // 枚数表示
@@ -106,7 +124,7 @@ class MealPhotoGallery extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
+                      color: _buttonBackground,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(

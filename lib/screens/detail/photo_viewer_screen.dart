@@ -1,13 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:gal/gal.dart';
 
 import '../../models/meal_photo.dart';
-import '../../services/app_settings_service.dart';
 import '../../services/photo_service.dart';
-import '../../services/photo_export_service.dart';
 import '../../widgets/side_gutter.dart';
+import 'photo_saver.dart';
 
 class PhotoViewerScreen extends StatefulWidget {
   final List<MealPhoto> photos;
@@ -30,7 +28,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   late PageController _pageController;
   late int _currentIndex;
   bool _showUI = true;
-  bool _downloading = false;
 
   @override
   void initState() {
@@ -49,130 +46,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     super.dispose();
   }
 
-  /// 位置情報を付けて保存するかを尋ねる。付けるなら true、付けないなら false、
-  /// 保存そのものをやめるなら null
-  Future<bool?> _askIncludeGps() {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('位置情報を付けて保存しますか？'),
-        content: const Text(
-          '付けると、写真アプリの地図にこの写真が出るようになります。\n\n'
-          '保存した写真を誰かに渡すと、食べた場所も一緒に伝わることがあります。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('キャンセル'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('付けずに保存'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('付けて保存'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 「付けずに保存」を初めて選んだ人に、毎回尋ねられずに済む方法を伝える
-  Future<void> _showGpsOffHint() async {
-    await AppSettings.markExportGpsOffHintShown();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('位置情報を付けずに保存しました'),
-        content: const Text(
-          'いつも付けない場合は、設定の「その他」にある'
-          '「位置情報を付けて保存する」をオフにすると、この確認は出なくなります。',
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _downloadPhoto() async {
-    final photo = widget.photos[_currentIndex];
-
-    // 付ける位置情報がある写真だけ尋ねる。設定がオフなら尋ねずに付けない
-    var includeGps = false;
-    final hasLocation = photo.latitude != null && photo.longitude != null;
-    if (AppSettings.exportExifGps && hasLocation) {
-      final answer = await _askIncludeGps();
-      if (answer == null || !mounted) return;
-      includeGps = answer;
-    }
-    final declinedGps = AppSettings.exportExifGps && hasLocation && !includeGps;
-
-    setState(() => _downloading = true);
-
-    try {
-      // フル画質のパス(原本が無ければサムネイル)
-      final path = PhotoService.existingPath(photo.localPath) ??
-          PhotoService.existingPath(photo.thumbnailUrl);
-
-      if (path == null || !File(path).existsSync()) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('写真が見つかりません')));
-        }
-        return;
-      }
-
-      // 記録が持っている日時と場所をEXIFに戻してから保存する。編集した写真は
-      // 焼き込みでEXIFが落ちており、撮影したものは元から位置が入っていない
-      final exportPath = await PhotoExportService.prepareForExport(
-        sourcePath: path,
-        shotAt: photo.shotAt,
-        latitude: photo.latitude,
-        longitude: photo.longitude,
-        includeGps: includeGps,
-      );
-
-      try {
-        await Gal.putImage(exportPath, album: 'ココメシ');
-      } finally {
-        await PhotoExportService.cleanup(exportPath, path);
-      }
-
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('カメラロールに保存しました')));
-      }
-      if (declinedGps && !AppSettings.exportGpsOffHintShown) {
-        await _showGpsOffHint();
-      }
-    } on GalException catch (e) {
-      if (mounted) {
-        final message = e.type == GalExceptionType.accessDenied
-            ? 'ギャラリーへのアクセスが許可されていません'
-            : '保存に失敗しました';
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存に失敗: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _downloading = false);
-    }
-  }
-
   void _toggleUI() {
     setState(() => _showUI = !_showUI);
     SystemChrome.setEnabledSystemUIMode(
@@ -180,131 +53,148 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     );
   }
 
-  ButtonStyle get _overlayButtonStyle => IconButton.styleFrom(
-    backgroundColor: _overlayColor,
-    foregroundColor: Colors.white,
-  );
+  /// 枠やボタンを出し入れするときの速さ
+  static const _fade = Duration(milliseconds: 180);
 
   @override
   Widget build(BuildContext context) {
     final photo = widget.photos[_currentIndex];
     final hasMultiple = widget.photos.length > 1;
+    final name = photo.displayName;
 
+    // 写真は常に画面いっぱいに置き、枠やボタンはその上に重ねるだけにする。
+    // 枠を Scaffold の上下の欄に入れると、出し入れのたびに写真の領域の
+    // 高さが変わって写真が上下に動いてしまう
     return SideGutterColor(
       color: Colors.black,
       child: Scaffold(
         backgroundColor: Colors.black,
-        extendBodyBehindAppBar: true,
-        appBar: _showUI
-            ? AppBar(
-                backgroundColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                centerTitle: true,
-                leading: Center(
-                  child: IconButton(
-                    style: _overlayButtonStyle,
-                    icon: const Icon(Icons.close, size: 20),
-                    tooltip: '閉じる',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: _toggleUI,
+                child: PageView.builder(
+                  controller: _pageController,
+                  itemCount: widget.photos.length,
+                  onPageChanged: (index) =>
+                      setState(() => _currentIndex = index),
+                  itemBuilder: (context, index) =>
+                      _PhotoPage(photo: widget.photos[index]),
                 ),
-                // ページインジケータ
-                title: hasMultiple
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _overlayColor,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${_currentIndex + 1} / ${widget.photos.length}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !_showUI,
+                child: AnimatedOpacity(
+                  opacity: _showUI ? 1 : 0,
+                  duration: _fade,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              IconButton(
+                                style: IconButton.styleFrom(
+                                  backgroundColor: _overlayColor,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(Icons.close, size: 20),
+                                tooltip: '閉じる',
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                              ),
+                              Expanded(
+                                child: Center(
+                                  child: hasMultiple
+                                      ? _PageIndicator(
+                                          index: _currentIndex,
+                                          count: widget.photos.length,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                              SavePhotoButton(
+                                // 写真を送ったら、その写真の保存に切り替える
+                                key: ValueKey(photo.id),
+                                photo: photo,
+                                background: _overlayColor,
+                                iconSize: 20,
+                              ),
+                            ],
                           ),
-                        ),
-                      )
-                    : null,
-                actions: [
-                  if (_downloading)
-                    Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: const BoxDecoration(
-                        color: _overlayColor,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: IconButton(
-                        style: _overlayButtonStyle,
-                        icon: const Icon(Icons.download_outlined, size: 20),
-                        tooltip: 'カメラロールに保存',
-                        onPressed: _downloadPhoto,
+                          const Spacer(),
+                          if (name != null) _NameBar(name: name),
+                        ],
                       ),
                     ),
-                ],
-              )
-            : null,
-        body: GestureDetector(
-          onTap: _toggleUI,
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: widget.photos.length,
-            onPageChanged: (index) => setState(() => _currentIndex = index),
-            itemBuilder: (context, index) {
-              return _PhotoPage(photo: widget.photos[index]);
-            },
-          ),
-        ),
-        // 下部バー: メニュー名
-        bottomNavigationBar: _showUI && photo.displayName != null
-            ? SafeArea(
-                top: false,
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _overlayColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    photo.displayName!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              )
-            : null,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// 何枚目かの表示
+class _PageIndicator extends StatelessWidget {
+  const _PageIndicator({required this.index, required this.count});
+
+  final int index;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+    decoration: BoxDecoration(
+      color: _PhotoViewerScreenState._overlayColor,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      '${index + 1} / $count',
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+}
+
+/// 下に出すメニュー名
+class _NameBar extends StatelessWidget {
+  const _NameBar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    decoration: BoxDecoration(
+      color: _PhotoViewerScreenState._overlayColor,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Text(
+      name,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
 }
 
 class _PhotoPage extends StatefulWidget {
@@ -327,7 +217,8 @@ class _PhotoPageState extends State<_PhotoPage> {
   }
 
   Future<void> _loadPhoto() async {
-    final path = PhotoService.existingPath(widget.photo.localPath) ??
+    final path =
+        PhotoService.existingPath(widget.photo.localPath) ??
         PhotoService.existingPath(widget.photo.thumbnailUrl);
     if (mounted) {
       setState(() {
