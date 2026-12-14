@@ -115,8 +115,19 @@ class BackupSection extends StatelessWidget {
       type: FileType.any,
       withData: false,
     );
-    final path = picked?.files.single.path;
-    if (path == null || !context.mounted) return;
+    // iOS では、写すのに失敗すると空の一覧が返る
+    final path = picked?.files.firstOrNull?.path;
+    if (path == null) return;
+    try {
+      if (context.mounted) await _restoreFrom(context, path);
+    } finally {
+      // 選んだzipを file_picker が一時ディレクトリに写したもの(大きい)。
+      // 読めなかったときや、やめたときにも残さない
+      unawaited(_clearPickedCopy());
+    }
+  }
+
+  Future<void> _restoreFrom(BuildContext context, String path) async {
     if (!path.toLowerCase().endsWith('.zip')) {
       ScaffoldMessenger.of(
         context,
@@ -164,8 +175,6 @@ class BackupSection extends StatelessWidget {
     _showBlockingProgress(context, '復元しています…');
     try {
       final result = await BackupService.restore(path);
-      // 選んだzipを file_picker が一時ディレクトリに写したもの(大きい)
-      unawaited(_clearPickedCopy());
       if (context.mounted) Navigator.of(context).pop();
       if (!context.mounted) return;
       onRestored();
@@ -190,7 +199,6 @@ class BackupSection extends StatelessWidget {
         ),
       );
     } catch (e) {
-      unawaited(_clearPickedCopy());
       if (context.mounted) Navigator.of(context).pop();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -180,15 +180,22 @@ class BackupService {
 
   /// zipのmanifestだけを軽く読む(復元前の確認用)。
   static Future<BackupManifest?> readManifest(String zipPath) async {
+    InputFileStream? input;
     try {
-      final input = InputFileStream(zipPath);
+      input = InputFileStream(zipPath);
       final archive = ZipDecoder().decodeStream(input);
       final file = archive.findFile('manifest.json');
-      if (file == null) return null;
+      if (file == null) {
+        debugPrint('[Backup] No manifest in zip '
+            '(${File(zipPath).lengthSync()} bytes, ${archive.length} entries)');
+        return null;
+      }
       return BackupManifest.tryParse(utf8.decode(file.content));
     } catch (e) {
       debugPrint('[Backup] readManifest failed: $e');
       return null;
+    } finally {
+      input?.closeSync();
     }
   }
 
