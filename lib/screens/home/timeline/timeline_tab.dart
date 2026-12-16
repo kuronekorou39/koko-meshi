@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -126,8 +126,9 @@ class _TimelineTabState extends ConsumerState<TimelineTab> {
 
     final actions = [
       RailAction(
-        icon: Icons.photo_library_outlined,
-        tooltip: 'ライブラリから追加',
+        // 写真に「+」。並べ方の切り替え(隣のボタン)と見分けやすくする
+        icon: Icons.add_photo_alternate_outlined,
+        tooltip: '写真を取り込む',
         onTap: widget.onLibraryPressed ?? _defaultLibraryPressed,
       ),
       RailAction(
@@ -364,10 +365,7 @@ class _PhotosLoadError extends StatelessWidget {
           children: [
             Icon(Icons.error_outline, color: tokens.textMuted),
             const SizedBox(height: 8),
-            Text(
-              '写真を読み込めませんでした',
-              style: TextStyle(color: tokens.textMuted),
-            ),
+            Text('写真を読み込めませんでした', style: TextStyle(color: tokens.textMuted)),
             const SizedBox(height: 4),
             Text(
               '$error',

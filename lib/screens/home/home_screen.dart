@@ -138,28 +138,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SizedBox.shrink(),
         ],
       ),
+      // 撮影ボタンだけはタブより大きくし、下のバーから上へはみ出させる。
+      // バーの真ん中の項目は、その下に「撮影」の名前を出すための場所
+      floatingActionButton: wide
+          ? null
+          : _CameraButton(key: _cameraKey, onPressed: _onCameraPressed),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
-        selectedIndex: _currentIndex == 0 ? 0 : 2,
-        onDestinationSelected: _onDestinationSelected,
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: '記録',
-          ),
-          NavigationDestination(
-            icon: _CameraDestinationIcon(key: _cameraKey),
-            label: '撮影',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map),
-            label: 'マップ',
-          ),
-        ],
-      ),
+              selectedIndex: _currentIndex == 0 ? 0 : 2,
+              onDestinationSelected: _onDestinationSelected,
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  selectedIcon: Icon(Icons.receipt_long),
+                  label: '記録',
+                ),
+                const NavigationDestination(
+                  icon: SizedBox.square(dimension: 24),
+                  label: '撮影',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.map_outlined),
+                  selectedIcon: Icon(Icons.map),
+                  label: 'マップ',
+                ),
+              ],
+            ),
     );
   }
 
@@ -280,7 +286,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('写真を保存しました'), duration: Duration(seconds: 1)),
+        const SnackBar(
+          content: Text('写真を保存しました'),
+          duration: Duration(seconds: 1),
+        ),
       );
     }
 
@@ -380,19 +389,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final lat = exif.hasLocation ? exif.latitude : position?.latitude;
         final lng = exif.hasLocation ? exif.longitude : position?.longitude;
 
-        await LocalDatabase.insertMealPhoto(MealPhoto(
-          id: _uuid.v4(),
-          mealLogId: mealLogId,
-          localPath: localPath,
-          originalLocalPath: localPath,
-          thumbnailUrl: thumbnailPath,
-          skipAi: !aiEnabled,
-          aiStatus: aiEnabled ? 'pending' : 'skipped',
-          shotAt: exif.dateTime ?? DateTime.now(),
-          latitude: lat,
-          longitude: lng,
-          createdAt: DateTime.now(),
-        ));
+        await LocalDatabase.insertMealPhoto(
+          MealPhoto(
+            id: _uuid.v4(),
+            mealLogId: mealLogId,
+            localPath: localPath,
+            originalLocalPath: localPath,
+            thumbnailUrl: thumbnailPath,
+            skipAi: !aiEnabled,
+            aiStatus: aiEnabled ? 'pending' : 'skipped',
+            shotAt: exif.dateTime ?? DateTime.now(),
+            latitude: lat,
+            longitude: lng,
+            createdAt: DateTime.now(),
+          ),
+        );
         added++;
       }
     } catch (e) {
@@ -407,9 +418,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$added枚の写真を追加しました')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$added枚の写真を追加しました')));
     }
 
     _runBackgroundAi();
@@ -418,9 +429,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _showSaveError(Object error) {
     debugPrint('[Home] save failed: $error');
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('写真を保存できませんでした: $error')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('写真を保存できませんでした: $error')));
   }
 
   /// バックグラウンドAI解析。結果は書き込みの知らせで一覧に届く。
@@ -444,22 +455,38 @@ enum _MergeChoice {
   separate,
 }
 
-/// 中央「撮影」用の主ボタン: 漆色(primary)の円形地に白のカメラアイコン
-class _CameraDestinationIcon extends StatelessWidget {
-  const _CameraDestinationIcon({super.key});
+/// 下のバーの真ん中に載せる撮影ボタン。漆色の大きな丸で、バーと同じ色の
+/// 縁を付けて、上の一覧や地図から切り離して見せる
+class _CameraButton extends StatelessWidget {
+  const _CameraButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  static const double _size = 64;
+  static const double _ring = 4;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final barColor =
+        NavigationBarTheme.of(context).backgroundColor ?? scheme.surface;
     return Container(
-      width: 38,
-      height: 38,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: scheme.primary,
-        shape: BoxShape.circle,
+      padding: const EdgeInsets.all(_ring),
+      decoration: BoxDecoration(color: barColor, shape: BoxShape.circle),
+      child: SizedBox.square(
+        dimension: _size,
+        child: FloatingActionButton(
+          heroTag: null,
+          tooltip: '撮影',
+          elevation: 0,
+          highlightElevation: 0,
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          shape: const CircleBorder(),
+          onPressed: onPressed,
+          child: const Icon(Icons.photo_camera, size: 30),
+        ),
       ),
-      child: Icon(Icons.photo_camera, size: 20, color: scheme.onPrimary),
     );
   }
 }
