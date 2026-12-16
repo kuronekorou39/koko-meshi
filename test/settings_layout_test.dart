@@ -122,7 +122,7 @@ void main() {
       ],
     );
 
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('2 か所'), findsOneWidget);
 
     await tester.tap(find.text('保存場所'));
     await tester.pumpAndSettle();

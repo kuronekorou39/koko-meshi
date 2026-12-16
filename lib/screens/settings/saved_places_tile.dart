@@ -29,25 +29,13 @@ class SavedPlacesTile extends ConsumerWidget {
       ),
       child: OnFood(
         food: tamagoyaki,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const BentoTileIcon(Icons.bookmark_outline),
-                const Spacer(),
-                Text(
-                  '$count',
-                  style: tokens.numeral.copyWith(
-                    fontSize: 20,
-                    color: tamagoyaki.ink,
-                  ),
-                ),
-              ],
-            ),
-            const Spacer(),
-            const BentoTileLabel('保存場所'),
-          ],
+        child: BentoTileBody(
+          icon: Icons.bookmark_outline,
+          label: '保存場所',
+          caption: Text(
+            '$count か所',
+            style: tokens.numeral.copyWith(fontSize: 15, color: tamagoyaki.ink),
+          ),
         ),
       ),
     );

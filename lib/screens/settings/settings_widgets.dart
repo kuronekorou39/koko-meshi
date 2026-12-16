@@ -33,7 +33,7 @@ class BentoTile extends StatelessWidget {
   static const double gap = 8;
 
   /// 小さい升(アイコンと名前だけ)の中身を崩さずに組める最小の大きさ
-  static const smallMinSize = Size(108, 112);
+  static const smallMinSize = Size(108, 124);
 
   @override
   Widget build(BuildContext context) {
@@ -67,36 +67,57 @@ class BentoTile extends StatelessWidget {
   }
 }
 
-/// 升の左上に置くアイコン
-class BentoTileIcon extends StatelessWidget {
-  const BentoTileIcon(this.icon, {super.key, this.color});
+/// 小さい升の中身。アイコン・名前・添え書きを升の真ん中にひとかたまりで置く。
+/// 隅に振り分けると、升が大きい画面ほど中身が散らばって見えるため
+class BentoTileBody extends StatelessWidget {
+  const BentoTileBody({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.caption,
+  });
 
   final IconData icon;
-  final Color? color;
+  final String label;
+
+  /// 名前の下に添える小さな字(件数・入り切り・中身の例)
+  final Widget? caption;
 
   @override
-  Widget build(BuildContext context) => Icon(icon, size: 22, color: color);
-}
-
-/// 升の名前
-class BentoTileLabel extends StatelessWidget {
-  const BentoTileLabel(this.text, {super.key, this.color});
-
-  final String text;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    maxLines: 2,
-    overflow: TextOverflow.ellipsis,
-    style: TextStyle(
-      fontSize: 13.5,
-      fontWeight: FontWeight.w700,
-      height: 1.25,
-      color: color,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final caption = this.caption;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 30),
+        const SizedBox(height: 10),
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+          ),
+        ),
+        if (caption != null) ...[
+          const SizedBox(height: 4),
+          DefaultTextStyle.merge(
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: KokoTokens.of(context).textMuted,
+            ),
+            child: caption,
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// 押すたびに入り切りする升。青菜の升で、入っているときは青々とし、
@@ -128,27 +149,18 @@ class BentoToggleTile extends StatelessWidget {
         onTap: () => onChanged(!value),
         child: OnFood(
           food: food,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  BentoTileIcon(icon),
-                  const Spacer(),
-                  Text(
-                    value ? 'ON' : 'OFF',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: value ? food.ink : food.inkMuted,
-                    ),
-                  ),
-                ],
+          child: BentoTileBody(
+            icon: icon,
+            label: label,
+            caption: Text(
+              value ? 'ON' : 'OFF',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                color: value ? food.ink : food.inkMuted,
               ),
-              const Spacer(),
-              BentoTileLabel(label),
-            ],
+            ),
           ),
         ),
       ),

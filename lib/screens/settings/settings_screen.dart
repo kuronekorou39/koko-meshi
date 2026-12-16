@@ -194,19 +194,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         onTap: _openAdvanced,
         child: OnFood(
           food: karaage,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const BentoTileIcon(Icons.tune),
-              const Spacer(),
-              const BentoTileLabel('詳細設定'),
-              Text(
-                'バックアップなど',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: karaage.inkMuted),
-              ),
-            ],
+          child: const BentoTileBody(
+            icon: Icons.tune,
+            label: '詳細設定',
+            caption: Text('バックアップなど'),
           ),
         ),
       ),
