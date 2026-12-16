@@ -37,7 +37,7 @@ class MealSheet extends MapSheetContent {
   final List<MealPhoto> photos;
 }
 
-/// マイプレイスにまとめた記録
+/// まとめた記録(マイプレイスのピン、または地図を引いて束ねたピン)
 class GroupSheet extends MapSheetContent {
   const GroupSheet({
     required this.key,
@@ -48,7 +48,7 @@ class GroupSheet extends MapSheetContent {
   @override
   final String key;
 
-  /// マイプレイスの名前
+  /// シートの見出し(マイプレイスの名前、束ねたピンなら「この辺りの記録」)
   final String name;
   final List<MealLogWithPhotos> meals;
 }

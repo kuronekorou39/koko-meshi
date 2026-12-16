@@ -43,4 +43,16 @@ void main() {
     expect(identical(badge(3, colors), badge(3, dark)), isFalse);
     await badge(0, colors);
   });
+
+  test('束ねたピンは件数と色ごとに描き、100件より上は同じ絵', () async {
+    Future<Object> pin(int count, Color color) =>
+        clusterMarker(count, color, devicePixelRatio: 3);
+    const a = Color(0xFF83786A), b = Color(0xFFB0492A);
+
+    expect(identical(pin(3, a), pin(3, a)), isTrue);
+    expect(identical(pin(3, a), pin(4, a)), isFalse);
+    expect(identical(pin(3, a), pin(3, b)), isFalse);
+    expect(identical(pin(120, a), pin(500, a)), isTrue);
+    await pin(12, a);
+  });
 }

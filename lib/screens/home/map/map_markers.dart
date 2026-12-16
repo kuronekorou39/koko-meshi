@@ -59,7 +59,63 @@ Future<BitmapDescriptor> _drawMealTypeMarker(MealType type, double dpr) async {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2 * dpr,
   );
-  _paintIcon(canvas, type.icon, 16 * dpr, center);
+  _paintIcon(canvas, _mapIcon(type), 16 * dpr, center);
+
+  return _toDescriptor(recorder, size, size, dpr);
+}
+
+/// ピンに描くアイコン。種別を決めていない記録はほかの画面では種別を出さない
+/// ので、地図でも「？」にせず、食事のふつうの印にする
+IconData _mapIcon(MealType type) =>
+    type == MealType.unset ? Icons.restaurant : type.icon;
+
+/// 近い記録をまとめたピン。[color] の円に件数を白で描く。
+/// 件数の桁が増えるほど少し大きくする
+Future<BitmapDescriptor> clusterMarker(
+  int count,
+  Color color, {
+  required double devicePixelRatio,
+}) => _cached(
+  // 100件より上はどれも「99+」なので同じ絵
+  ('cluster', math.min(count, 100), color, devicePixelRatio),
+  () => _drawClusterMarker(count, color, devicePixelRatio),
+);
+
+Future<BitmapDescriptor> _drawClusterMarker(
+  int count,
+  Color color,
+  double dpr,
+) async {
+  final label = count > 99 ? '99+' : '$count';
+  final size = (label.length < 2 ? 34.0 : 38.0) * dpr;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, size, size));
+  final center = Offset(size / 2, size / 2);
+  final radius = size / 2 - 1.5 * dpr;
+
+  canvas.drawCircle(center, radius, Paint()..color = color);
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5 * dpr,
+  );
+
+  final text = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: TextStyle(
+        fontSize: (label.length < 3 ? 14 : 12) * dpr,
+        color: Colors.white,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    textDirection: ui.TextDirection.ltr,
+  )..layout();
+  text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
+  text.dispose();
 
   return _toDescriptor(recorder, size, size, dpr);
 }

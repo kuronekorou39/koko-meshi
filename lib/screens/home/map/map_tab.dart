@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../config/features.dart';
 import '../../../database/local_database.dart';
+import '../../../models/meal_type.dart';
 import '../../../providers/app_settings_providers.dart';
 import '../../../providers/map_focus_providers.dart';
 import '../../../providers/meal_providers.dart';
@@ -13,6 +16,7 @@ import '../../../services/app_settings_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/map_style.dart';
 import '../../../services/places_service.dart';
+import '../../../theme/meal_type_style.dart';
 import '../../../widgets/coach_mark.dart';
 import '../../../widgets/app_logo.dart';
 import '../../../widgets/map_overlay_button.dart';
@@ -22,6 +26,7 @@ import '../place_search_sheet.dart';
 import 'map_filter.dart';
 import 'map_filter_sheet.dart';
 import 'map_layer_sheet.dart';
+import 'map_clusters.dart';
 import 'map_markers.dart';
 import 'map_meal_groups.dart';
 import 'map_record_sheet.dart';
@@ -33,6 +38,13 @@ const _myPlacesTipDelay = Duration(seconds: 3);
 
 /// 検索前に範囲を示すプレビュー円の既定値。検索条件を変えると追従する
 const double _defaultSearchRadiusMeters = 500;
+
+/// 束ねたピンを押したとき、ここまで寄っていたら、さらに寄らずに一覧を開く
+const double _clusterOpenZoom = 18;
+
+/// 束ねたピンの記録がこれより狭い範囲にあれば、寄っても分かれないので
+/// 一覧を開く
+const double _clusterOpenSpreadMeters = 30;
 
 class MapTab extends ConsumerStatefulWidget {
   const MapTab({super.key, this.nav, this.isActive = true});
@@ -62,7 +74,18 @@ class _MapTabState extends ConsumerState<MapTab> {
   bool _isTilted = true;
 
   // マーカー
-  Set<Marker> _mealMarkers = {};
+  /// マイプレイスのピン
+  Set<Marker> _savedPlaceMarkers = {};
+
+  /// マイプレイスにまとめなかった記録のピン。ズームに合わせて束ね直す
+  Set<Marker> _loneMarkers = {};
+
+  /// マイプレイスにまとめなかった記録。ズームが変わったら、読み直さずに
+  /// これを束ね直す
+  List<MapLoneMeal> _lone = const [];
+
+  /// [_loneMarkers] を束ねたときのズーム(0.5刻み)。変わったら束ね直す
+  double? _clusteredZoom;
   // 蓄積型: placeId → Marker
   final Map<String, Marker> _placeMarkersMap = {};
   // 蓄積型: placeId → PlaceInfo（タップ用）
@@ -87,7 +110,8 @@ class _MapTabState extends ConsumerState<MapTab> {
 
   /// 記録のシート(キー→中身)。記録を読み直したあと、開いているシートを
   /// 新しい中身に差し替えるために持つ
-  Map<String, MapSheetContent> _sheets = {};
+  Map<String, MapSheetContent> _savedPlaceSheets = {};
+  Map<String, MapSheetContent> _loneSheets = {};
 
   /// 場所ごとの記録を、写真のタイルで並べるか(false なら行の一覧)
   bool _sheetAsGrid = false;
@@ -255,39 +279,115 @@ class _MapTabState extends ConsumerState<MapTab> {
       );
     }
 
-    // どのマイプレイスにもまとめなかった記録は1件ずつ立てる
-    for (final (:meal, :latitude, :longitude) in groups.lone) {
-      final sheetKey = 'meal_${meal.log.id}';
-      sheets[sheetKey] = MealSheet(
-        key: sheetKey,
-        log: meal.log,
-        photos: meal.photos,
-      );
+    if (!mounted) return;
+    _savedPlaceMarkers = markers;
+    _savedPlaceSheets = sheets;
+    _lone = groups.lone;
+    await _clusterLoneMeals(force: true);
+  }
 
+  /// まとめなかった記録を、いまのズームで近いものどうし束ねてピンにする。
+  /// ズームが 0.5 より小さくしか変わっていなければ何もしない([force] を除く)
+  Future<void> _clusterLoneMeals({bool force = false}) async {
+    final zoom = (_currentZoom * 2).floorToDouble() / 2;
+    if (!force && zoom == _clusteredZoom) return;
+    _clusteredZoom = zoom;
+
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final markers = <Marker>{};
+    final sheets = <String, MapSheetContent>{};
+
+    for (final cluster in clusterLoneMeals(_lone, zoom: zoom)) {
+      final meals = cluster.meals;
+      final position = LatLng(cluster.latitude, cluster.longitude);
+
+      if (meals.length == 1) {
+        final meal = meals.single.meal;
+        final sheetKey = 'meal_${meal.log.id}';
+        sheets[sheetKey] = MealSheet(
+          key: sheetKey,
+          log: meal.log,
+          photos: meal.photos,
+        );
+        markers.add(
+          Marker(
+            markerId: MarkerId(sheetKey),
+            position: position,
+            icon: await mealTypeMarker(
+              meal.log.mealType,
+              devicePixelRatio: dpr,
+            ),
+            anchor: markerAnchorCenter,
+            zIndexInt: 2,
+            onTap: () => _openSheet(sheetKey),
+          ),
+        );
+        continue;
+      }
+
+      // 束の名前は芯にした記録から付ける(ズームを変えても、芯が同じなら
+      // 開いているシートがそのまま差し替わる)
+      final sheetKey = 'near_${meals.first.meal.log.id}_${meals.length}';
+      sheets[sheetKey] = GroupSheet(
+        key: sheetKey,
+        name: 'この辺りの記録',
+        meals: [for (final m in meals) m.meal],
+      );
+      final types = {for (final m in meals) m.meal.log.mealType};
       markers.add(
         Marker(
-          markerId: MarkerId('meal_${meal.log.id}'),
-          position: LatLng(latitude, longitude),
-          icon: await mealTypeMarker(
-            meal.log.mealType,
+          markerId: MarkerId(sheetKey),
+          position: position,
+          icon: await clusterMarker(
+            meals.length,
+            // 種別がそろっていればその色、混ざっていれば種別の無い色
+            (types.length == 1 ? types.single : MealType.unset).onMap,
             devicePixelRatio: dpr,
           ),
           anchor: markerAnchorCenter,
           zIndexInt: 2,
-          onTap: () => _openSheet(sheetKey),
+          onTap: () => _openCluster(cluster, sheetKey),
         ),
       );
+      if (!mounted) return;
     }
 
     if (!mounted) return;
     setState(() {
-      _mealMarkers = markers;
-      _sheets = sheets;
+      _loneMarkers = markers;
+      _loneSheets = sheets;
       // 開いているシートは新しい中身に差し替える。詳細で直した名前が
       // 反映され、消した記録は残らない
       final openKey = _sheetContent?.key;
-      if (openKey != null) _sheetContent = sheets[openKey];
+      if (openKey != null) _sheetContent = _sheets[openKey];
     });
+  }
+
+  Map<String, MapSheetContent> get _sheets => {
+    ..._savedPlaceSheets,
+    ..._loneSheets,
+  };
+
+  /// 束ねたピンを押したとき。寄れば分かれるなら、束の全部が入るところまで
+  /// 寄る。同じ場所に重なっていて寄っても分かれないなら、一覧を開く
+  void _openCluster(MapCluster cluster, String sheetKey) {
+    final lats = cluster.meals.map((m) => m.latitude);
+    final lngs = cluster.meals.map((m) => m.longitude);
+    final bounds = LatLngBounds(
+      southwest: LatLng(lats.reduce(math.min), lngs.reduce(math.min)),
+      northeast: LatLng(lats.reduce(math.max), lngs.reduce(math.max)),
+    );
+    final spread = Geolocator.distanceBetween(
+      bounds.southwest.latitude,
+      bounds.southwest.longitude,
+      bounds.northeast.latitude,
+      bounds.northeast.longitude,
+    );
+    if (_currentZoom >= _clusterOpenZoom || spread < _clusterOpenSpreadMeters) {
+      _openSheet(sheetKey);
+      return;
+    }
+    _mapController?.animateCamera(CameraUpdate.newLatLngBounds(bounds, 72));
   }
 
   void _openSheet(String key) {
@@ -516,7 +616,11 @@ class _MapTabState extends ConsumerState<MapTab> {
   /// 地図と、その上に重ねる操作・シート。
   /// [sidePanel] なら記録を下からのシートではなく左の欄に出す(横向き)。
   Widget _buildMapStack(BoxConstraints constraints, {required bool sidePanel}) {
-    final allMarkers = {..._mealMarkers, ..._placeMarkersMap.values};
+    final allMarkers = {
+      ..._savedPlaceMarkers,
+      ..._loneMarkers,
+      ..._placeMarkersMap.values,
+    };
     final scheme = Theme.of(context).colorScheme;
     final content = _sheetContent;
 
@@ -588,6 +692,7 @@ class _MapTabState extends ConsumerState<MapTab> {
             },
             onCameraIdle: () {
               setState(() => _showSearchButton = true);
+              _clusterLoneMeals();
             },
             onTap: (_) => _closeSheet(),
           ),
