@@ -1,23 +1,33 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_theme.dart';
+
 /// 設定画面を、ひと目でお弁当と分かるようにする飾り。
 ///
 /// 箱は漆塗りの重箱(外は黒漆の太い縁、中は朱塗り)にし、升のすき間が朱の
 /// 仕切りに見えるようにする。仕切りの1本だけを緑のバランにし、箱の下に
 /// 箸と箸置きを添える。どれも飾りなので、押しても何も起きない。
+///
+/// 升はそれぞれおかずの色にする([Food])。いちばん大きいAIの升は白いご飯で、
+/// 入っているときは真ん中に梅干しを置いて日の丸弁当にする。
 class JubakoColors {
   const JubakoColors._({
     required this.frame,
     required this.interior,
     required this.lip,
-    required this.onInterior,
-    required this.onInteriorMuted,
-    required this.onInteriorLine,
     required this.baran,
     required this.baranEdge,
     required this.chopstick,
     required this.chopstickTip,
     required this.rest,
+    required this.rice,
+    required this.salmon,
+    required this.tamagoyaki,
+    required this.karaage,
+    required this.greens,
+    required this.greensOff,
+    required this.umeboshi,
+    required this.umeboshiRim,
   });
 
   /// 外の縁(黒漆)
@@ -29,13 +39,6 @@ class JubakoColors {
   /// 縁の内側の細い線(朱の縁取り)
   final Color lip;
 
-  /// 朱塗りの上にじかに置く字(地を塗らない升の数字)
-  final Color onInterior;
-  final Color onInteriorMuted;
-
-  /// 朱塗りの上にじかに置く升の枠線
-  final Color onInteriorLine;
-
   final Color baran;
   final Color baranEdge;
 
@@ -46,18 +49,49 @@ class JubakoColors {
   /// 箸置き
   final Color rest;
 
+  /// 升の地にするおかず。どれも食べ物の色そのままで、明るい配色と暗い
+  /// 配色で明るさだけを変える
+  final Food rice;
+  final Food salmon;
+  final Food tamagoyaki;
+  final Food karaage;
+
+  /// 青菜(入り切りする升の、入っているとき)と、切ってあるとき(色の抜けた
+  /// 茹ですぎの青菜)
+  final Food greens;
+  final Food greensOff;
+
+  /// ご飯の真ん中の梅干しと、その縁
+  final Color umeboshi;
+  final Color umeboshiRim;
+
   static const _light = JubakoColors._(
     frame: Color(0xFF2B1810),
     interior: Color(0xFFA2432A),
     lip: Color(0xFFC4643F),
-    onInterior: Color(0xFFFFF4EC),
-    onInteriorMuted: Color(0xFFF3DACB),
-    onInteriorLine: Color(0x99FFECDE),
     baran: Color(0xFF3E8E3A),
     baranEdge: Color(0xFF2A6B28),
     chopstick: Color(0xFF5B2110),
     chopstickTip: Color(0xFFE6D3B3),
     rest: Color(0xFF9FB3BE),
+    rice: Food(Color(0xFFFBF8F0), Color(0xFF3B2A1E), Color(0xFF7C6A5C)),
+    salmon: Food(Color(0xFFF3A584), Color(0xFF4A2112), Color(0xFF7A3E28)),
+    tamagoyaki: Food(Color(0xFFF5D36A), Color(0xFF4A3508), Color(0xFF7A5D1C)),
+    karaage: Food(
+      Color(0xFFB7692F),
+      Color(0xFFFFF3E4),
+      Color(0xFFF6D9BC),
+      dark: true,
+    ),
+    greens: Food(
+      Color(0xFF55883A),
+      Color(0xFFF4FAEA),
+      Color(0xFFD9EBC6),
+      dark: true,
+    ),
+    greensOff: Food(Color(0xFFB9C2A8), Color(0xFF3D4632), Color(0xFF5F6A52)),
+    umeboshi: Color(0xFFC62E33),
+    umeboshiRim: Color(0xFF9E1F25),
   );
 
   // 暗い配色では、黒漆の縁が地に沈まないように一段明るくし、朱は落とす。
@@ -66,18 +100,129 @@ class JubakoColors {
     frame: Color(0xFF3A2519),
     interior: Color(0xFF4F1E10),
     lip: Color(0xFF7A3019),
-    onInterior: Color(0xFFFBE9DD),
-    onInteriorMuted: Color(0xFFE2C2B0),
-    onInteriorLine: Color(0x80FFE2CF),
     baran: Color(0xFF3A7D36),
     baranEdge: Color(0xFF285E25),
     chopstick: Color(0xFF9A4526),
     chopstickTip: Color(0xFFCDBB9C),
     rest: Color(0xFF6F8794),
+    rice: Food(Color(0xFFE7DFCF), Color(0xFF33251A), Color(0xFF6B5B4D)),
+    salmon: Food(Color(0xFFD98C6D), Color(0xFF3A170A), Color(0xFF5F2C19)),
+    tamagoyaki: Food(Color(0xFFD7B54E), Color(0xFF3A2905), Color(0xFF5E4713)),
+    karaage: Food(
+      Color(0xFF8E4E22),
+      Color(0xFFFBEBDA),
+      Color(0xFFE6C8AA),
+      dark: true,
+    ),
+    greens: Food(
+      Color(0xFF44702E),
+      Color(0xFFEDF6E1),
+      Color(0xFFCCDFB8),
+      dark: true,
+    ),
+    greensOff: Food(Color(0xFF8C957D), Color(0xFF2A3122), Color(0xFF454E3B)),
+    umeboshi: Color(0xFFB0272C),
+    umeboshiRim: Color(0xFF861B20),
   );
 
   static JubakoColors of(BuildContext context) =>
       Theme.of(context).brightness == Brightness.light ? _light : _dark;
+}
+
+/// 升の地にするおかずの色と、その上に置く字の色
+@immutable
+class Food {
+  const Food(this.color, this.ink, this.inkMuted, {this.dark = false});
+
+  final Color color;
+
+  /// おかずの上の字とアイコン
+  final Color ink;
+
+  /// 補足の字
+  final Color inkMuted;
+
+  /// 濃い色のおかずか(上に置く部品を暗い配色にする)
+  final bool dark;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Food &&
+      other.color == color &&
+      other.ink == ink &&
+      other.inkMuted == inkMuted &&
+      other.dark == dark;
+
+  @override
+  int get hashCode => Object.hash(color, ink, inkMuted, dark);
+}
+
+/// おかずの升の中身。字とアイコンをおかずに合う色にし、スイッチやボタンも
+/// おかずの明るさに合う配色(明るいおかずなら明るい配色)で描く。画面が
+/// 暗い配色でも、白いご飯の上に白い字が乗らないようにするため
+class OnFood extends StatelessWidget {
+  const OnFood({super.key, required this.food, required this.child});
+
+  final Food food;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+    final base = food.dark ? AppTheme.dark(family) : AppTheme.light(family);
+    final tokens = KokoTokens.of(context);
+    return Theme(
+      data: base.copyWith(
+        extensions: [
+          (base.extension<KokoTokens>() ?? tokens).copyWith(
+            textMuted: food.inkMuted,
+            textFaint: food.inkMuted,
+          ),
+        ],
+        colorScheme: base.colorScheme.copyWith(onSurface: food.ink),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: food.ink),
+        child: IconTheme.merge(
+          data: IconThemeData(color: food.ink),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// ご飯の真ん中に置く梅干し
+class Umeboshi extends StatelessWidget {
+  const Umeboshi({super.key});
+
+  /// 置き場所に対する大きさと、その上限・下限
+  static const double _ratio = 0.5;
+  static const double _min = 24;
+  static const double _max = 88;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = JubakoColors.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = constraints.biggest.shortestSide;
+        final d = (side * _ratio).clamp(_min, _max);
+        if (side < _min) return const SizedBox.shrink();
+        return Center(
+          child: Container(
+            width: d,
+            height: d,
+            decoration: BoxDecoration(
+              color: colors.umeboshi,
+              shape: BoxShape.circle,
+              border: Border.all(color: colors.umeboshiRim, width: 1.5),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// 重箱。[child] の升を朱塗りの中に並べる

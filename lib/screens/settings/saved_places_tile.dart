@@ -5,6 +5,7 @@ import '../../database/local_database.dart';
 import '../../models/saved_place.dart';
 import '../../providers/meal_providers.dart';
 import '../../theme/app_theme.dart';
+import 'jubako.dart';
 import 'settings_widgets.dart';
 
 /// 保存場所(マイプレイス)の升。件数を出し、押すと一覧を開く
@@ -16,26 +17,38 @@ class SavedPlacesTile extends ConsumerWidget {
     final tokens = KokoTokens.of(context);
     // 読めなくても設定は使える。そのときは0件として出す
     final count = ref.watch(savedPlacesProvider).valueOrNull?.length ?? 0;
+    // 卵焼きの升
+    final tamagoyaki = JubakoColors.of(context).tamagoyaki;
 
     return BentoTile(
       minContentSize: BentoTile.smallMinSize,
+      color: tamagoyaki.color,
       onTap: () => showModalBottomSheet<void>(
         context: context,
         builder: (_) => const _SavedPlacesSheet(),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const BentoTileIcon(Icons.bookmark_outline),
-              const Spacer(),
-              Text('$count', style: tokens.numeral.copyWith(fontSize: 20)),
-            ],
-          ),
-          const Spacer(),
-          const BentoTileLabel('保存場所'),
-        ],
+      child: OnFood(
+        food: tamagoyaki,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const BentoTileIcon(Icons.bookmark_outline),
+                const Spacer(),
+                Text(
+                  '$count',
+                  style: tokens.numeral.copyWith(
+                    fontSize: 20,
+                    color: tamagoyaki.ink,
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            const BentoTileLabel('保存場所'),
+          ],
+        ),
       ),
     );
   }

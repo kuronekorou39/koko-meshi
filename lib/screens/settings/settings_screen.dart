@@ -81,12 +81,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   maxWidth: landscape ? _maxLandscapeWidth : _maxPortraitWidth,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                   child: Column(
                     children: [
                       Expanded(child: _buildBento(landscape: landscape)),
-                      const SizedBox(height: 6),
-                      const Chopsticks(),
+                      // 箸と版の行は詰めずに、箱からも互いからも離す
+                      const SizedBox(height: 20),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 24),
+                        child: Chopsticks(),
+                      ),
+                      const SizedBox(height: 16),
                       const SettingsFooter(),
                     ],
                   ),
@@ -178,26 +183,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// 小さい升(詳細設定・位置情報)
   List<Widget> _buildSmallTiles() {
-    final tokens = KokoTokens.of(context);
+    final karaage = JubakoColors.of(context).karaage;
 
     return [
-      // めったに変えないもの(フォントなど)は、升を分けずにここへまとめる
+      // めったに変えないもの(フォントなど)は、升を分けずにここへまとめる。
+      // 唐揚げの升
       BentoTile(
         minContentSize: BentoTile.smallMinSize,
+        color: karaage.color,
         onTap: _openAdvanced,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const BentoTileIcon(Icons.tune),
-            const Spacer(),
-            const BentoTileLabel('詳細設定'),
-            Text(
-              'バックアップなど',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
-            ),
-          ],
+        child: OnFood(
+          food: karaage,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const BentoTileIcon(Icons.tune),
+              const Spacer(),
+              const BentoTileLabel('詳細設定'),
+              Text(
+                'バックアップなど',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: karaage.inkMuted),
+              ),
+            ],
+          ),
         ),
       ),
       // 付けるかどうかは保存のたびに尋ねるので、ここでは説明しない
@@ -221,8 +231,8 @@ class _StatsTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = KokoTokens.of(context);
-    // 地を塗らないので、字は重箱の朱塗りにじかに乗る
-    final jubako = JubakoColors.of(context);
+    // 鮭の升。押しても何も起きないので、押せる升と違って押した跡を出さない
+    final salmon = JubakoColors.of(context).salmon;
     final stats = this.stats;
     final fmt = NumberFormat('#,###');
     const noValue = '—';
@@ -231,10 +241,7 @@ class _StatsTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 11.5, color: jubako.onInteriorMuted),
-        ),
+        Text(label, style: TextStyle(fontSize: 11.5, color: salmon.inkMuted)),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -242,18 +249,14 @@ class _StatsTile extends StatelessWidget {
             textAlign: TextAlign.end,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: tokens.numeral.copyWith(
-              fontSize: 17,
-              color: jubako.onInterior,
-            ),
+            style: tokens.numeral.copyWith(fontSize: 17, color: salmon.ink),
           ),
         ),
       ],
     );
 
-    // 押しても何も起きないので、枠線だけにしてボタンに見せない
-    return BentoTile.outlined(
-      borderColor: jubako.onInteriorLine,
+    return BentoTile(
+      color: salmon.color,
       minContentSize: const Size(132, 112),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,

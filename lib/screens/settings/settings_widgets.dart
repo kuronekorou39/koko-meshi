@@ -1,8 +1,9 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'jubako.dart';
 
 /// 設定画面の升。弁当箱の仕切りのひとつで、押せる大きなボタンでもある。
 ///
@@ -16,19 +17,7 @@ class BentoTile extends StatelessWidget {
     required this.minContentSize,
     this.onTap,
     this.color,
-  }) : outlined = false,
-       borderColor = null;
-
-  /// 押しても何も起きない、見せるだけの升。地を塗らずに枠線だけにして、
-  /// ボタンに見えないようにする
-  const BentoTile.outlined({
-    super.key,
-    required this.child,
-    required this.minContentSize,
-    this.borderColor,
-  }) : onTap = null,
-       color = null,
-       outlined = true;
+  });
 
   final Widget child;
 
@@ -39,12 +28,6 @@ class BentoTile extends StatelessWidget {
 
   /// 升の地の色。null ならカードの色
   final Color? color;
-
-  /// 枠線だけの升か([BentoTile.outlined])
-  final bool outlined;
-
-  /// 枠線だけの升の線の色。null なら輪郭の色
-  final Color? borderColor;
 
   /// 升どうし・升と箱の間のすき間
   static const double gap = 8;
@@ -58,20 +41,14 @@ class BentoTile extends StatelessWidget {
     final tokens = KokoTokens.of(context);
 
     return Material(
-      color: outlined
-          ? Colors.transparent
-          : color ??
-                theme.cardTheme.color ??
-                theme.colorScheme.surfaceContainerLow,
+      color:
+          color ??
+          theme.cardTheme.color ??
+          theme.colorScheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: outlined
-            ? BorderSide(
-                color: borderColor ?? theme.colorScheme.outline,
-                width: 1,
-              )
-            : BorderSide(color: tokens.hairline, width: 0.8),
+        side: BorderSide(color: tokens.hairline, width: 0.8),
       ),
       child: InkWell(
         onTap: onTap,
@@ -122,7 +99,8 @@ class BentoTileLabel extends StatelessWidget {
   );
 }
 
-/// 押すたびに入り切りする升。入っているときは地の色を変えて見せる
+/// 押すたびに入り切りする升。青菜の升で、入っているときは青々とし、
+/// 切ってあるときは色の抜けた茹ですぎの青菜にする
 class BentoToggleTile extends StatelessWidget {
   const BentoToggleTile({
     super.key,
@@ -139,37 +117,39 @@ class BentoToggleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tokens = KokoTokens.of(context);
-    final fg = value ? scheme.onSecondaryContainer : null;
+    final jubako = JubakoColors.of(context);
+    final food = value ? jubako.greens : jubako.greensOff;
 
     return Semantics(
       toggled: value,
       child: BentoTile(
         minContentSize: BentoTile.smallMinSize,
-        color: value ? scheme.secondaryContainer : null,
+        color: food.color,
         onTap: () => onChanged(!value),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                BentoTileIcon(icon, color: fg),
-                const Spacer(),
-                Text(
-                  value ? 'ON' : 'OFF',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: value ? fg : tokens.textFaint,
+        child: OnFood(
+          food: food,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  BentoTileIcon(icon),
+                  const Spacer(),
+                  Text(
+                    value ? 'ON' : 'OFF',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: value ? food.ink : food.inkMuted,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const Spacer(),
-            BentoTileLabel(label, color: fg),
-          ],
+                ],
+              ),
+              const Spacer(),
+              BentoTileLabel(label),
+            ],
+          ),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import '../../services/device_capability.dart';
 import '../../services/gemma_download_manager.dart';
 import '../../services/gemma_ondevice_service.dart';
 import '../../theme/app_theme.dart';
+import 'jubako.dart';
 import 'settings_widgets.dart';
 
 /// AIの升(いちばん大きい升)。自動解析の入り切りと、モデルの状態
@@ -38,61 +39,78 @@ class AiTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final tokens = KokoTokens.of(context);
+    final rice = JubakoColors.of(context).rice;
     final supported = DeviceCapability.onDeviceAi;
     final aiEnabled = ref.watch(aiModeProvider) == AiAnalysisMode.onDevice;
-    final on = supported && aiEnabled;
-    final fg = on ? scheme.onPrimaryContainer : null;
 
+    // 白いご飯の升。入っているときだけ真ん中に梅干しを置く(日の丸弁当)
     return BentoTile(
       minContentSize: _minContentSize,
-      color: on ? scheme.primaryContainer : null,
+      color: rice.color,
       onTap: supported ? () => _setEnabled(ref, !aiEnabled) : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                supported ? Icons.auto_awesome : Icons.phonelink_off,
-                size: 28,
-                color: supported ? fg : tokens.textFaint,
-              ),
-              const Spacer(),
-              if (supported)
-                Switch(
-                  value: aiEnabled,
-                  onChanged: (enabled) => _setEnabled(ref, enabled),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'AIで自動解析',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-              color: supported ? fg : tokens.textFaint,
-            ),
-          ),
-          const SizedBox(height: 4),
-          // 何ができるかは料理名が出れば分かる。ここで言う価値があるのは
-          // 「スマホの外に出ない・お金がかからない」の一点だけなので、それだけ残す。
-          // 動かない端末では、3GB落としてから気づかせないよう理由だけ書く
-          Text(
-            supported ? 'このスマホの中だけで動作・無料' : 'この端末では使えません（64bit端末のみ対応）',
-            style: TextStyle(fontSize: 12, color: on ? fg : tokens.textMuted),
-          ),
-          // 状態は升の底に寄せる
-          const Spacer(),
-          if (on) _ModelStatus(fg: fg, onDownload: () => _download(context)),
-          // オフの間だけ消せる。オンのまま消すと、次の解析で使えずに失敗する
-          if (supported && !aiEnabled) const _ModelDeleteLink(),
-        ],
+      child: OnFood(
+        food: rice,
+        child: Builder(
+          builder: (context) =>
+              _content(context, ref, supported: supported, enabled: aiEnabled),
+        ),
       ),
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool supported,
+    required bool enabled,
+  }) {
+    // 字の色は、使えない端末で薄くするほかはご飯の升の色(OnFood)に任せる
+    final tokens = KokoTokens.of(context);
+    final on = supported && enabled;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              supported ? Icons.auto_awesome : Icons.phonelink_off,
+              size: 28,
+              color: supported ? null : tokens.textFaint,
+            ),
+            const Spacer(),
+            if (supported)
+              Switch(
+                value: enabled,
+                onChanged: (enabled) => _setEnabled(ref, enabled),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'AIで自動解析',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            color: supported ? null : tokens.textFaint,
+          ),
+        ),
+        const SizedBox(height: 4),
+        // 何ができるかは料理名が出れば分かる。ここで言う価値があるのは
+        // 「スマホの外に出ない・お金がかからない」の一点だけなので、それだけ残す。
+        // 動かない端末では、3GB落としてから気づかせないよう理由だけ書く
+        Text(
+          supported ? 'このスマホの中だけで動作・無料' : 'この端末では使えません（64bit端末のみ対応）',
+          style: TextStyle(fontSize: 12, color: tokens.textMuted),
+        ),
+        // 状態は升の底に寄せ、あいだに梅干しを置く
+        Expanded(child: on ? const Umeboshi() : const SizedBox.shrink()),
+        if (on) _ModelStatus(fg: null, onDownload: () => _download(context)),
+        // オフの間だけ消せる。オンのまま消すと、次の解析で使えずに失敗する
+        if (supported && !enabled) const _ModelDeleteLink(),
+      ],
     );
   }
 }
@@ -255,13 +273,9 @@ class _ModelDeleteLink extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await GemmaDownloadManager.instance.uninstall(_model);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('AIのモデルを削除しました')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('AIのモデルを削除しました')));
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('モデルを削除できませんでした: $e')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text('モデルを削除できませんでした: $e')));
     }
   }
 
